@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     s3_access_key_id: str | None = None
     s3_secret_access_key: SecretStr | None = None
     s3_bucket_media: str = "nofret-media"
+    s3_public_endpoint_url: str | None = None
+    s3_presigned_url_ttl_seconds: int = 900
 
     # speech transcription
     speech_provider: Literal["faster_whisper", "openai"] = "faster_whisper"
@@ -84,8 +86,15 @@ class Settings(BaseSettings):
     openai_transcription_model: str = "whisper-1"
     openai_extraction_model: str = "gpt-4o-2024-08-06"
 
+    # youtube data api: discovery and metadata only
+    youtube_api_key: SecretStr | None = None
+    youtube_api_base_url: str = "https://www.googleapis.com/youtube/v3"
+
     # limits
+    max_upload_bytes: int = 524288000
     max_media_duration_seconds: int = 2400
+    media_retention_days: int = 30
+    rate_limit_search_per_minute: int = 60
 
 
 @lru_cache
