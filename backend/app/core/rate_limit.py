@@ -33,3 +33,26 @@ async def enforce_auth_rate_limit(request: Request) -> None:
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="too many auth attempts, try again in a minute",
         )
+
+
+async def enforce_search_rate_limit(request: Request) -> None:
+    settings = get_settings()
+    limit = settings.rate_limit_search_per_minute
+    key = f"ratelimit:search:{client_ip(request)}"
+    try:
+        async with redis_client() as redis:
+            count = await redis.incr(key)
+            if count == 1:
+                await redis.expire(key, 60)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="rate limiter unavailable",
+        ) from exc
+    if count > limit:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="too many searches, try again in a minute",
+        )

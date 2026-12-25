@@ -3,8 +3,9 @@
 AI-assisted guitar tutorial transcription: turn an instructor's actual arrangement into
 structured, editable tablature.
 
-Status: Phase 2 accounts and private library, on top of the Phase 1 web/API foundation.
-The local AI pipeline still runs from the command line. See [PROJECT_STATUS.md](PROJECT_STATUS.md).
+Status: Phase 3 search, tutorial playback, and authorized uploads, on top of accounts and the
+Phase 1 foundation. The local AI pipeline still runs from the command line. See
+[PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ```bash
 cp .env.example .env

@@ -1,7 +1,7 @@
 # NOFRET database
 
-Phase 2 adds accounts and the private library. Later phases add songs, tutorials, uploads,
-analyses, and tablature. Media files stay in object storage, never in Postgres.
+Phase 3 adds songs, tutorials, and upload records. Media files stay in object storage, never in
+Postgres. YouTube audio and video are never downloaded.
 
 ## Conventions
 
@@ -66,6 +66,52 @@ stored row unusable.
 Phase 2 library items are private notes owned by one user. Song and arrangement links arrive
 when those tables exist.
 
+### `artists`
+
+| column | type | notes |
+|---|---|---|
+| id | uuid | primary key |
+| name | varchar(200) | unique |
+
+### `songs`
+
+| column | type | notes |
+|---|---|---|
+| id | uuid | primary key |
+| title | varchar(300) | indexed |
+| artist_id | uuid | optional reference to `artists.id` |
+
+### `tutorials`
+
+| column | type | notes |
+|---|---|---|
+| id | uuid | primary key |
+| youtube_video_id | varchar(16) | unique |
+| song_id | uuid | optional |
+| title | varchar(300) | |
+| channel_id | varchar(64) | |
+| channel_title | varchar(200) | |
+| thumbnail_url | varchar(500) | |
+| duration_seconds | integer | |
+| embeddable | boolean | |
+| fetched_at | timestamptz | metadata cache time |
+
+Only YouTube metadata is stored. Playback uses the official embed URL.
+
+### `media_assets`
+
+| column | type | notes |
+|---|---|---|
+| id | uuid | primary key |
+| owner_id | uuid | references `users.id`, cascade delete |
+| tutorial_id | uuid | optional linked tutorial |
+| storage_key | varchar(500) | object key in S3/MinIO |
+| original_filename | varchar(255) | |
+| status | varchar(32) | `pending`, `ready`, or `rejected` |
+| rights_attested | boolean | must be true before upload |
+| rejection_reason | text | set when validation fails |
+| retention_expires_at | timestamptz | |
+
 ## Migrations
 
 ```bash
@@ -74,12 +120,13 @@ uv run alembic upgrade head
 uv run alembic downgrade 0001_initial
 ```
 
-`0001_initial` is the empty Phase 1 baseline. `0002_accounts` creates the four tables above
-and can be reversed with `downgrade`.
+`0001_initial` is the empty Phase 1 baseline. `0002_accounts` creates the account tables.
+`0003_discovery` creates artists, songs, tutorials, and media_assets. Each revision can be
+reversed with `downgrade`.
 
 ## Planned tables
 
-artists, songs, tutorials, media_assets, analyses, pipeline_runs, analysis_jobs,
+analyses, pipeline_runs, analysis_jobs,
 transcript_segments, musical_observations, audio_note_events, chord_events,
 vision_observations, tuning_configurations, tab_arrangements, tab_sections, tab_measures,
 user_corrections, processing_logs, usage_records.

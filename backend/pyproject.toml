@@ -26,6 +26,8 @@ dependencies = [
     "redis>=5.0",
     "celery>=5.4",
     "argon2-cffi>=25.1.0",
+    "boto3>=1.45.8",
+    "python-multipart>=0.0.37",
 ]
 
 [project.optional-dependencies]
@@ -73,9 +75,10 @@ plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-m 'not local_models and not integration'"
+addopts = "-m 'not local_models and not integration and not live'"
 markers = [
     "local_models: runs real local models (faster-whisper, basic pitch); slow, no api keys",
     "ollama: requires a running ollama server with the configured model",
     "integration: needs postgres, redis, and minio from docker compose",
+    "live: hits real cloud services such as youtube; skipped without the matching api key",
 ]
