@@ -48,7 +48,12 @@ def _guarded_create_connection(address: Any, *args: Any, **kwargs: Any) -> socke
 
 
 @pytest.fixture(autouse=True)
-def no_keys_no_network(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+def no_keys_no_network(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[None]:
+    if request.node.get_closest_marker("live"):
+        yield
+        return
     for key in list(os.environ):
         if key.endswith("_API_KEY") or key.startswith("OPENAI"):
             monkeypatch.delenv(key, raising=False)
