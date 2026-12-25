@@ -17,6 +17,14 @@ dependencies = [
     "opencv-python-headless>=4.9",
     # resampy (basic pitch dependency) imports pkg_resources, removed in setuptools 81
     "setuptools>=70,<81",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "sqlalchemy[asyncio]>=2.0",
+    "asyncpg>=0.29",
+    "alembic>=1.13",
+    "psycopg[binary]>=3.2",
+    "redis>=5.0",
+    "celery>=5.4",
 ]
 
 [project.optional-dependencies]
@@ -26,7 +34,12 @@ openai = ["openai>=1.40"]
 nofret = "app.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11"]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "pytest-asyncio>=0.24",
+]
 
 [tool.uv]
 # basic pitch runs on its bundled onnx model; tensorflow/coreml are excluded because
@@ -59,8 +72,9 @@ plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-m 'not local_models'"
+addopts = "-m 'not local_models and not integration'"
 markers = [
     "local_models: runs real local models (faster-whisper, basic pitch); slow, no api keys",
     "ollama: requires a running ollama server with the configured model",
+    "integration: needs postgres, redis, and minio from docker compose",
 ]

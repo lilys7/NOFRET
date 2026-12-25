@@ -18,6 +18,26 @@ class Settings(BaseSettings):
     )
 
     app_env: Literal["development", "test", "production"] = "development"
+    app_name: str = "NOFRET"
+    log_level: str = "INFO"
+    secret_key: SecretStr = SecretStr("change-me-to-a-long-random-string")
+    api_base_url: str = "http://localhost:8000"
+    web_base_url: str = "http://localhost:3000"
+    cors_allowed_origins: str = "http://localhost:3000"
+
+    # postgres, redis, celery
+    database_url: str = "postgresql+asyncpg://nofret:change-me@localhost:5432/nofret"
+    redis_url: str = "redis://localhost:6379/0"
+    celery_broker_url: str = "redis://localhost:6379/1"
+    celery_result_backend: str = "redis://localhost:6379/2"
+    celery_worker_concurrency: int = 2
+
+    # object storage (minio locally, s3 in production)
+    s3_endpoint_url: str | None = "http://localhost:9000"
+    s3_region: str = "us-east-1"
+    s3_access_key_id: str | None = None
+    s3_secret_access_key: SecretStr | None = None
+    s3_bucket_media: str = "nofret-media"
 
     # speech transcription
     speech_provider: Literal["faster_whisper", "openai"] = "faster_whisper"
