@@ -1,0 +1,15 @@
+.git
+.venv
+**/.venv
+**/node_modules
+**/.next
+**/__pycache__
+**/.mypy_cache
+**/.ruff_cache
+**/.pytest_cache
+tmp
+.env
+*.mp4
+*.wav
+*.onnx
+*.pt
