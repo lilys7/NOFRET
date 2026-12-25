@@ -20,3 +20,4 @@ class User(TimestampMixin, Base):
     library_items = relationship(
         "LibraryItem", back_populates="owner", cascade="all, delete-orphan"
     )
+    media_assets = relationship("MediaAsset", back_populates="owner", cascade="all, delete-orphan")
