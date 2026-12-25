@@ -1,0 +1,76 @@
+# NOFRET security
+
+This is the Phase 2 threat model for accounts, sessions, and the private library. Upload,
+analysis, and production hardening continue in later phases.
+
+## Assets
+
+- user emails and password hashes
+- session cookies
+- private library items
+- audit logs of auth and deletion events
+
+## Controls in this phase
+
+### Passwords
+
+Passwords are hashed with Argon2id through `argon2-cffi`. The raw password is never stored or
+written to logs. Login failures return the same `invalid email or password` message whether the
+email is unknown or the password is wrong.
+
+### Sessions
+
+NOFRET uses server-side sessions, not JWTs.
+
+- the browser receives a random token in an httpOnly, SameSite=Lax cookie
+- Postgres stores only the SHA-256 hash of that token
+- logout sets `revoked_at`
+- account deletion removes the user and cascades to sessions and library items
+
+A stolen database dump does not contain usable session cookies. A logged-out cookie cannot be
+replayed.
+
+### CSRF
+
+The web app calls `/api/*` on its own origin. Next.js forwards those requests to FastAPI, so
+cookies stay first-party.
+
+Mutating requests also use a double-submit CSRF token:
+
+- `GET /auth/csrf` sets a readable `nofret_csrf` cookie
+- the browser sends the same value in `X-CSRF-Token`
+- FastAPI rejects a missing or mismatched token with 403
+
+### Access control
+
+Library routes require a valid session. Every library query is filtered by `owner_id`. A user
+who asks for another user's item gets 404, which avoids confirming that the item exists.
+
+### Rate limits
+
+Register and login are limited per client IP in Redis (`RATE_LIMIT_AUTH_PER_MINUTE`, default 10).
+If Redis is down, those endpoints fail closed with 503.
+
+### Audit logs
+
+Register, login, failed login, logout, and account deletion write `audit_logs` rows. Details
+never include passwords or session tokens.
+
+### Cookies and CORS
+
+- session cookie: httpOnly, path `/`, SameSite=Lax
+- CSRF cookie: readable by the web app, path `/`, SameSite=Lax
+- `SESSION_COOKIE_SECURE=true` in production HTTPS
+- CORS allows only configured origins and credentialed requests
+
+## Out of scope until later phases
+
+- presigned uploads and media validation
+- per-user analysis quotas
+- production secret rotation, WAF, and Sentry
+- a full review of worker isolation
+
+## Local defaults
+
+`.env.example` uses placeholder secrets. Replace `SECRET_KEY`, database passwords, and cookie
+security before any shared deployment. Never commit `.env`.

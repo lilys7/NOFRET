@@ -1,8 +1,8 @@
 # NOFRET Development Guide
 
-Status: the **local AI pipeline prototype** (`backend/`, command-line only) works today; see section 2a
-and `AI_PIPELINE.md`. The web app, API server, database and Docker Compose stack do not exist
-yet. The commands in sections 3–6 describe what Phase 1 will create.
+Status: the local AI pipeline, Phase 1 stack, and Phase 2 accounts/library are in this repo.
+Copy `.env.example` to `.env` before starting services. If host port 5432 is taken, set
+`POSTGRES_PORT=5433` and point `DATABASE_URL` at that port.
 
 ## 1. Prerequisites
 
@@ -46,10 +46,7 @@ uv run pytest                              # unit tests
 uv run pytest -m local_models              # real local models
 ```
 
-Note: `docker compose ...` fails with "no configuration file provided" until Phase 1 adds
-`docker-compose.yml`.
-
-## 3. Running the stack with Docker (after Phase 1)
+## 3. Running the stack with Docker
 
 ```bash
 docker compose up -d postgres redis minio        # infrastructure only
@@ -62,7 +59,7 @@ docker compose up api worker web                 # app services
 - Health: `GET /health/live`, `GET /health/ready` (checks postgres, redis, storage)
 - MinIO console: http://localhost:9001
 
-## 4. Running services natively (after Phase 1)
+## 4. Running services natively
 
 ```bash
 # backend
@@ -81,7 +78,7 @@ pnpm install
 pnpm --filter web dev
 ```
 
-## 5. Quality checks (after Phase 1)
+## 5. Quality checks
 
 ```bash
 # backend
@@ -89,6 +86,7 @@ cd backend
 uv run ruff format --check . && uv run ruff check .
 uv run mypy app
 uv run pytest tests/unit
+uv run alembic upgrade head
 uv run pytest tests/integration          # requires compose services running
 uv run pytest -m live                    # real provider tests; skipped without api keys
 

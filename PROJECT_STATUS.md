@@ -1,17 +1,17 @@
 # NOFRET Project Status
 
 Last updated: 2026-12-25
-Current phase: **Phase 0 complete. Local AI pipeline prototype built ahead of Phase 1 at the user's request.**
+Current phase: **Phase 2 in progress. Phase 1 foundation is merged. Accounts, sessions, and the private library are being added.**
 
-Out-of-order work: you asked for a working local AI pipeline before the infrastructure phases, so parts of Phases 4, 5, 6, 7 and 8 exist as a command-line prototype (`backend/`, `nofret analyze`). There is no web app, API server, database, Celery or Docker setup yet (Phase 1–3).
+Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype. Phase 1 added the web app, API, Postgres, Redis, Celery, and Docker Compose. Phase 2 adds users, sessions, audit logs, and library items.
 
 ## Phase tracker
 
 | Phase | Name | Status |
 |---|---|---|
 | 0 | Repository audit and technical planning | done (pending review) |
-| 1 | Application foundation | not started |
-| 2 | Database, authentication, user management | not started |
+| 1 | Application foundation | done |
+| 2 | Database, authentication, user management | in progress: register, login, sessions, library ownership |
 | 3 | Song search and tutorial discovery | not started |
 | 4 | Speech transcription and instruction extraction | partial: local faster-whisper + ollama extraction work from the command line on a real tutorial; no db persistence |
 | 5 | Audio analysis and note transcription | partial: basic pitch + librosa work; no benchmark, no source separation, no pattern detection |
@@ -169,8 +169,8 @@ and nothing conflicts with the target architecture.
 - [ ] Provide API keys when ready: `OPENAI_API_KEY` (Phase 4), `YOUTUBE_API_KEY` (Phase 3),
       `ROBOFLOW_API_KEY` (Phase 7).
 - [ ] Identify at least one authorized guitar tutorial recording for end-to-end testing.
-- [ ] Later phases will create: `README.md` expansion, `DATABASE.md`, `AI_PIPELINE.md`, `SECURITY.md`,
-      `DEPLOYMENT.md`, API docs.
+- [x] `DATABASE.md` and `SECURITY.md` for the Phase 2 account tables and auth controls.
+- [ ] Later phases will create: `README.md` expansion, `AI_PIPELINE.md`, `DEPLOYMENT.md`, API docs.
 
 ## Known bugs
 
@@ -181,6 +181,5 @@ and nothing conflicts with the target architecture.
 
 ## Next recommended action
 
-1. Re-run full `nofret analyze` with `qwen2.5:7b-instruct` and review capo resolution, since the
-   7B extractor missed "Without the capo".
-2. Then begin **Phase 1: Application Foundation** (FastAPI, Postgres, Celery, Docker Compose), wrapping `app.pipelines.run.analyze_media` in a Celery task.
+1. Finish Phase 2 verification: auth tests, library ownership, and the register/login screens.
+2. Then begin **Phase 3: Song search and tutorial discovery**.
