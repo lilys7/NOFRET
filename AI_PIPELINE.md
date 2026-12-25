@@ -52,8 +52,8 @@ Verified on an Apple M4 with 24 GB RAM and no discrete GPU. Everything runs on t
 |---|---|---|---|
 | faster-whisper `base.en` | 145 MB | ~0.5 GB | fastest; English only |
 | faster-whisper `small` (default) | ~480 MB | ~1 GB | better accuracy, multilingual |
-| Ollama `qwen2.5:3b-instruct` | 1.9 GB | ~3 GB | verified working; misses some instructions |
-| Ollama `qwen2.5:7b-instruct` (default) | 4.7 GB | ~6 GB | recommended once disk space allows; **not yet verified here** |
+| Ollama `qwen2.5:3b-instruct` | 1.9 GB | ~3 GB | smaller alternative; misses some instructions |
+| Ollama `qwen2.5:7b-instruct` (default) | 4.7 GB | ~6 GB | verified on the real tutorial transcript |
 | Basic Pitch ONNX | bundled (~1 MB) | ~0.3 GB plus about 4 bytes per audio sample | |
 
 Minimum practical setup: 8 GB RAM with `base.en` and a 3B model. Recommended: 16 GB+ RAM
@@ -61,7 +61,18 @@ and about 8 GB of free disk for `small` plus a 7B model.
 
 Measured on a real 22-minute, 1080p, 548 MB tutorial (M4, `base.en`, `qwen2.5:3b-instruct`):
 about 10 minutes end to end, with a peak of about 2.2 GB of resident memory. Roughly 5.5 minutes
-is transcription and audio analysis; the rest is LLM extraction over 8 transcript chunks.
+is transcription and audio analysis; the rest is LLM extraction.
+
+LLM extraction on that same transcript, after the keyword prefilter and compact output schema
+(`qwen2.5:7b-instruct`, 202 of 310 segments, 8 chunks): **11.4 minutes**, 31 instructions kept,
+23 rejected by the grounding checks, **0 chunks truncated**. The earlier 7B filtered run, before
+the compact schema, took 15.2 minutes and lost 3 chunks to the 2,048-token output cap. A full
+`nofret analyze` with 7B was not re-timed after this change.
+
+The prefilter and model files stay on disk between runs (Whisper cache, Ollama models, the
+Python environment). Memory used during a run is released when the process exits. Ollama keeps
+a loaded model in RAM for about 5 minutes after the last request (`OLLAMA_KEEP_ALIVE`). Temporary
+WAV files are deleted automatically.
 
 ## 3. Installation
 
@@ -103,6 +114,10 @@ All settings are environment variables (see `.env.example`). The defaults are lo
 | `LLM_PROVIDER` | `ollama` | `ollama`, `openai` (paid, optional), or `none` (rules only) |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | |
 | `OLLAMA_MODEL` | `qwen2.5:7b-instruct` | |
+| `OLLAMA_TIMEOUT_SECONDS` | `180` | client timeout for one Ollama generation |
+| `OLLAMA_NUM_PREDICT` | `2048` | output token cap; hitting it fails that transcript chunk |
+| `LLM_CHUNK_MAX_CHARS` | `2500` | transcript characters sent in one LLM call |
+| `LLM_PREFILTER` | `true` | send only musically relevant segments to the LLM |
 | `VISION_PROVIDER` | `onnx_yolo` | or `none` |
 | `VISION_MODEL_PATH` | unset | local `.onnx` file; without it, vision is reported `unavailable` |
 | `VISION_CLASS_NAMES` | `dot,finger,fret,fretboard` | must match the model's class order |
@@ -143,13 +158,16 @@ so no media is committed. Override models with `NOFRET_TEST_WHISPER_MODEL` and
 - **Speech is detected as notes.** Basic Pitch picks up voice harmonics. Measures that overlap
   speech are flagged for review, but they aren't filtered yet. Source separation (Demucs) and
   speech-aware filtering are still to do.
-- **Small LLMs over-generate.** On the real tutorial, the 3B model proposed 51 instructions:
-  43 failed the grounding checks and 8 were kept. Two transcript chunks hit the 2,048-token
-  output cap and are reported as gaps. The kept results still include weak items, for example a
-  fret value grounded only on the word "third" in "third string".
-- **Small LLMs miss instructions.** The 3B model reliably returns grounded output but skips some
-  statements, such as a stated chord or the tuning. The rule-based extractor still catches tuning and capo.
-  The 7B default should do better but hasn't been measured.
+- **LLMs still over-generate.** On the 7B compact extraction, 23 of 54 proposed items were
+  rejected, mostly because a fret number was not in the quote. The 31 kept items still include
+  weak ones, such as a picking pattern recorded as "one, two" or "finger couldn't".
+- **LLMs miss instructions.** The 7B model did not extract "Without the capo, but we are gonna
+  be in the alternate tuning". That segment mentions capo and tuning, so the prefilter keeps it.
+  The rule-based
+  extractor still catches no-capo and tuning statements.
+- **Compact output.** The model is asked for one object shape per instruction type, with only
+  the keys that type uses. List and string lengths are bounded, and each chunk returns at most
+  12 items, so the decoder cannot loop until the token cap.
 - **Vision is a raw-detection stub.** Frames are sampled and run through a local detector if
   you provide weights. Fretboard geometry and finger-to-string/fret mapping don't exist yet, so
   vision never contributes to the tab. Getting local weights for the Roboflow
