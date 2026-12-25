@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import NullPool
 
 from app.core.config import Settings, get_settings
 
@@ -20,7 +21,8 @@ def get_engine(settings: Settings | None = None) -> AsyncEngine:
     global _engine, _session_factory
     if _engine is None:
         cfg = settings or get_settings()
-        _engine = create_async_engine(cfg.database_url, pool_pre_ping=True)
+        # null pool avoids handing a pooled connection to a different event loop
+        _engine = create_async_engine(cfg.database_url, poolclass=NullPool)
         _session_factory = async_sessionmaker(_engine, expire_on_commit=False)
     return _engine
 

@@ -1,4 +1,4 @@
-/** health contract shared by the web app. generated openapi types arrive later. */
+/** shared api contracts. generated openapi types arrive later. */
 
 export type LiveResponse = {
   status: "ok";
@@ -13,4 +13,23 @@ export type CheckResult = {
 export type ReadyResponse = {
   status: "ok" | "error";
   checks: Record<string, CheckResult>;
+};
+
+export type UserResponse = {
+  id: string;
+  email: string;
+  display_name: string;
+  created_at: string;
+};
+
+export type LibraryItem = {
+  id: string;
+  title: string;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type LibraryListResponse = {
+  items: LibraryItem[];
 };
