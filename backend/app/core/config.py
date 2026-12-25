@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     ollama_num_predict: int = 2048
     llm_max_retries: int = 1
     llm_chunk_max_chars: int = 2500
+    llm_prefilter: bool = True
 
     # audio note transcription
     note_provider: Literal["basic_pitch"] = "basic_pitch"
