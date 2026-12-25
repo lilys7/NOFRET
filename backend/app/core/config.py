@@ -25,6 +25,14 @@ class Settings(BaseSettings):
     web_base_url: str = "http://localhost:3000"
     cors_allowed_origins: str = "http://localhost:3000"
 
+    # sessions and auth
+    session_cookie_name: str = "nofret_session"
+    session_ttl_hours: int = 336
+    session_cookie_secure: bool = False
+    csrf_cookie_name: str = "nofret_csrf"
+    password_min_length: int = 10
+    rate_limit_auth_per_minute: int = 10
+
     # postgres, redis, celery
     database_url: str = "postgresql+asyncpg://nofret:change-me@localhost:5432/nofret"
     redis_url: str = "redis://localhost:6379/0"
