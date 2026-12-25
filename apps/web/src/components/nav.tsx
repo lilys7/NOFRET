@@ -9,6 +9,7 @@ const links = [
   { href: "/", label: "Home" },
   { href: "/search", label: "Search" },
   { href: "/library", label: "Library" },
+  { href: "/upload", label: "Upload" },
 ];
 
 async function fetchMe(): Promise<UserResponse | null> {
