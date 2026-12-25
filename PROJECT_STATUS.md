@@ -1,0 +1,171 @@
+# NOFRET Project Status
+
+Last updated: 2026-12-24
+Current phase: **Phase 0 complete. Local AI pipeline prototype built ahead of Phase 1 at the user's request.**
+
+Out-of-order work: you asked for a working local AI pipeline before the infrastructure phases, so parts of Phases 4, 5, 6, 7 and 8 exist as a command-line prototype (`backend/`, `nofret analyze`). There is no web app, API server, database, Celery or Docker setup yet (Phase 1–3).
+
+## Phase tracker
+
+| Phase | Name | Status |
+|---|---|---|
+| 0 | Repository audit and technical planning | done (pending review) |
+| 1 | Application foundation | not started |
+| 2 | Database, authentication, user management | not started |
+| 3 | Song search and tutorial discovery | not started |
+| 4 | Speech transcription and instruction extraction | partial: local faster-whisper + ollama extraction work from the command line; no db persistence, no real tutorial tested yet |
+| 5 | Audio analysis and note transcription | partial: basic pitch + librosa work; no benchmark, no source separation, no pattern detection |
+| 6 | Guitar music engine | mostly done: tunings, capo, mapping, chords, fingering dp, tab model (unit-tested) |
+| 7 | Computer vision analysis | interface + local onnx detector only; no weights, no geometry, not evaluated |
+| 8 | Multimodal reconciliation | initial: tuning/capo/chord conflicts, placement evidence, review flags |
+| 9 | Tab generation and rendering | not started |
+| 10 | Video synchronization and tab editing | not started |
+| 11 | Complete product experience | not started |
+| 12 | Testing, optimization, security | not started |
+| 13 | Production deployment | not started |
+| 14 | Scalability and mobile architecture | not started |
+
+## Local AI pipeline prototype (2026-12-24)
+
+**Verified (actually run):**
+- 108 unit tests pass with all API keys removed and outbound network blocked (`uv run pytest`).
+- 5 real local-model tests pass (`uv run pytest -m local_models`): faster-whisper `base.en`
+  transcription with word timestamps, Basic Pitch detection of known pitches, and the full pipeline with
+  and without Ollama (`qwen2.5:3b-instruct`).
+- `nofret analyze` on a generated 12 s lesson video (macOS text-to-speech plus plucked tones) correctly
+  resolved drop D and capo 2 and produced correct frets for the played notes. Vision was reported
+  `unavailable` (no local weights).
+- ruff and mypy (strict) are clean.
+
+**Real tutorial run (22 min, 548 MB, user-supplied):** completed with warnings in about 10 min,
+with a peak of about 2.2 GB of memory. It detected open D tuning (explicit) and flagged a capo
+conflict: the recording uses capo 1, but the lesson is taught without one. The resolver picked 1,
+which is wrong. Most measures are flagged for review because of speech overlap. Fixes made
+from this run: Ollama context/output limits, accurate timeout errors, per-chunk failure isolation,
+local-first whisper loading (no Hugging Face request when cached), a whisper vocabulary prompt,
+spelled-out tuning detection, and grounding checks for fret numbers, "Nth string from the
+top", and section names.
+
+**Not verified:**
+- `qwen2.5:7b-instruct` (the configured default) was not pulled because of low disk space.
+- The OpenAI providers are written but untested (no key, by design).
+- The vision detector has never run on real weights.
+- Timing and memory on long (20–30 min) files are unmeasured.
+
+**Decisions:**
+- Basic Pitch runs on its bundled ONNX model. TensorFlow and CoreML are excluded through uv overrides,
+  because TensorFlow ≤ 2.15 has no Python 3.12 builds.
+- faster-whisper receives pre-decoded 16 kHz audio, which avoids a PyAV API incompatibility
+  (`metadata_errors`, av 19).
+- `setuptools<81` is pinned because `resampy` (a Basic Pitch dependency) imports `pkg_resources`.
+- LLM extraction schema fields are required but nullable, because constrained decoders skip
+  optional keys (observed with Ollama).
+- LLM values outside an instruction's type are discarded (observed: a 3B model copied fret and
+  finger values onto a capo instruction).
+
+## Phase 0 audit findings
+
+**Repository state.** One commit (`6decd2e Initial commit`) on `main`, tracking
+`origin` = `github.com/lilys7/NOFRET`. The only file was `README.md` containing `# NOFRET`. There
+is no existing code, dependencies, tests, CI, or infrastructure, so nothing needs preserving
+and nothing conflicts with the target architecture.
+
+**Local environment (verified 2026-12-24).**
+
+| Capability | Result |
+|---|---|
+| Hardware | Apple M4, 24 GB RAM, no CUDA GPU |
+| Node / pnpm | v24.11.0 / 10.28.2 |
+| Python | 3.12.1 available (target); system default is 3.15.2 (too new for ML wheels) |
+| uv | 0.13.7 |
+| Docker / Compose | CLI 29.9.3 / v5.7.0 installed; **daemon not running** at audit time |
+| ffmpeg | **missing** |
+| psql / redis-server | missing (not needed locally; they run in compose) |
+| gh CLI | 2.106.1 |
+| API keys | none configured (OpenAI, YouTube, Roboflow) |
+
+## Architecture decisions
+
+1. Modular monolith (FastAPI) plus Celery workers split by queue (`default`, `cpu`, `gpu`). No
+   Kubernetes or microservices.
+2. Monorepo layout: `apps/web`, `packages/api-types`, `backend/`, `infra/`. pnpm workspaces and uv.
+3. Python pinned to 3.12 for ML library compatibility.
+4. Server-side revocable sessions (httpOnly cookie, hashed token) and Argon2id. No JWTs.
+5. Same-origin `/api/*` proxy from Next.js to FastAPI to keep cookies first-party.
+6. Analysis-level status plus per-pipeline status table, instead of putting parallel pipeline
+   states in one column. **This is a proposed substitution from the spec and needs approval.**
+7. YouTube is used for discovery and embed playback only. AI processing runs only on user-uploaded,
+   rights-attested media.
+8. LLMs extract statements only. Tablature comes from the deterministic music engine and reconciliation.
+9. Every external provider sits behind a protocol with a labeled dev mock, and mocks are forbidden
+   in production.
+10. Vision code lives in `app/pipelines/vision/` and keeps the addendum's file names.
+
+## Architectural risks
+
+| # | Risk | Impact | Mitigation |
+|---|---|---|---|
+| R1 | **Media rights vs. core product promise.** Users discover tutorials on YouTube, but NOFRET may not download or extract YouTube audio or video. The YouTube captions API only allows caption downloads by the video owner. | The search → select → analyze flow cannot analyze the YouTube video itself. Users must upload a recording they have rights to. This is the biggest product risk. | Make upload the analysis path. Link uploads to a YouTube tutorial for embedded playback and sync, with an explicit offset alignment step. Pursue creator partnerships for authorized sources later. |
+| R2 | Vision model licensing. `guitar_detection-cnyil` is YOLOv11-based. Ultralytics YOLO code and weights are generally AGPL-3.0 or commercially licensed, and the CC BY 4.0 license covers the dataset, not necessarily the model or hosted inference. | Self-hosting weights in a closed-source service could breach AGPL. | Phase 7 verifies licensing first. Alternatives: Roboflow hosted inference under its terms, an Ultralytics commercial license, or training an Apache-licensed detector (such as RT-DETR or YOLOX) on the CC BY dataset. |
+| R3 | Accuracy of guitar transcription. Basic Pitch is a general polyphonic model, so strummed chords, mixed instruments, and speech overlapping playing will degrade it. | Wrong notes lead to wrong tabs. | Separate guitar with Demucs when needed, run speech VAD to skip talking-only regions, mark low-confidence sections, and use the benchmark to quantify. Make no accuracy claims without measurements. |
+| R4 | Vision generalization across camera angles, occlusion, and mirroring. The published mAP doesn't measure string/fret accuracy. | Fingering evidence may be unreliable. | Evaluate on a held-out labeled set first. Vision is optional evidence, so the pipeline degrades to speech+audio. |
+| R5 | OpenAI model and timestamp support changes. Not all transcription models return segment timestamps. | Loss of the timestamp alignment that sync depends on. | Model configurable by env var. Phase 4 verifies timestamp support of the chosen model against a real sample. |
+| R6 | Celery chord semantics. A raised exception in one parallel task blocks the reconcile callback. | One failed pipeline fails the whole analysis. | Pipeline tasks record failures and return normally. Reconcile decides on partial results. |
+| R7 | Cost and abuse. Transcription plus LLM plus vision per upload is expensive. | Runaway spend. | Per-user quotas, duration limits, content-hash caching scoped per user, usage_records accounting, rate limits. |
+| R8 | Cross-origin cookies between Vercel and AWS. | Auth breakage or CSRF exposure. | Same-origin proxy, SameSite=Lax, double-submit CSRF token. |
+| R9 | No GPU locally (Apple M4) and Docker on ARM. | Some ML wheels (TensorFlow, MediaPipe) may lack linux/arm64 builds in containers. | Prefer ONNX/TFLite runtimes. Verify arm64 images in Phase 1/5, and fall back to `--platform linux/amd64` for affected workers. |
+| R10 | Benchmark data rights. An annotated benchmark needs authorized recordings. | No measured accuracy, which means features can't be called production-ready. | The user supplies their own recordings or creator-licensed ones. Commit only annotations, not audio. |
+
+## Implementation plan (per phase, condensed)
+
+- **Phase 1:** scaffold `apps/web` (Next.js + Tailwind + shadcn + TanStack Query, palette tokens,
+  landing page + nav), `backend/` (FastAPI app factory, settings via pydantic-settings, async
+  SQLAlchemy, Alembic initial migration, Redis client, Celery app with a `ping` task),
+  `/health/live` + `/health/ready`, Dockerfiles, `docker-compose.yml` (postgres, redis, minio,
+  api, worker, web), a frontend page calling `/api/health/ready`, and GitHub Actions CI (lint, type,
+  unit, build). Tests: health endpoints, DB/Redis connectivity, Celery ping round-trip.
+- **Phase 2:** users, sessions, audit_logs, library_items models and migrations. Register, login,
+  logout, and me endpoints. Argon2id, CSRF, rate limiting, ownership dependency, auth screens,
+  account deletion. Tests: auth flows, cross-user access denial, migration up/down. Write `SECURITY.md` and `DATABASE.md`.
+- **Phase 3:** YouTube Data API integration (search.list + videos.list for duration and
+  embeddability), cached metadata, tutorials/songs/artists persistence, paginated search UI,
+  embed player, presigned upload with rights attestation, and server-side media validation. Live test
+  is gated on `YOUTUBE_API_KEY`.
+- **Phase 4:** preprocessing (ffmpeg audio extraction), OpenAI transcription with timestamps,
+  segmentation, strict extraction schema with evidence verification and retries, string/tuning
+  normalizers, and persistence. Needs `OPENAI_API_KEY` and one real authorized sample.
+- **Phase 5:** audio processor interface, librosa preprocessing, Basic Pitch notes, onsets,
+  tempo, chord estimation, and pattern detection. Chunked processing for memory bounds. First benchmark metrics.
+- **Phase 6:** music engine (tuning, capo, mapping, chords, fingering DP, notation, serialization)
+  with extensive unit tests. *Could be done before Phase 4/5 since it has no external dependencies;
+  recommended if API keys are delayed.*
+- **Phase 7:** evaluate the Roboflow model (availability, license, per-class metrics, latency on
+  held-out frames), then build the detector interface, geometry estimator, finger mapper, temporal
+  tracking, and capo detector investigation.
+- **Phase 8–14:** as specified, built on the IR and engine above.
+
+## Incomplete tasks / next actions
+
+- [ ] Review and approve the proposed substitutions (decisions 4, 5, 6) and the media-rights
+      approach (R1).
+- [x] Start Docker Desktop and install ffmpeg.
+- [ ] Free disk space (only about 3.5 GB free), then `ollama pull qwen2.5:7b-instruct`.
+- [ ] Run `nofret analyze` on the user's authorized tutorial recording and review the result.
+- [ ] Re-save `.env`: `YOUTUBE_API_KEY` and `ROBOFLOW_API_KEY` were empty on disk at last check.
+- [ ] Provide API keys when ready: `OPENAI_API_KEY` (Phase 4), `YOUTUBE_API_KEY` (Phase 3),
+      `ROBOFLOW_API_KEY` (Phase 7).
+- [ ] Identify at least one authorized guitar tutorial recording for end-to-end testing.
+- [ ] Later phases will create: `README.md` expansion, `DATABASE.md`, `AI_PIPELINE.md`, `SECURITY.md`,
+      `DEPLOYMENT.md`, API docs.
+
+## Known bugs
+
+- Basic Pitch detects instructor speech as notes. Affected measures are flagged `needs_review` but not
+  filtered (see AI_PIPELINE.md, section 7).
+- Small local LLMs (3B) miss some stated instructions, such as chords and tuning. The rule-based
+  extractor still catches tuning and capo.
+
+## Next recommended action
+
+1. Analyze the user's real tutorial recording with the local pipeline and record observed quality, timing and memory.
+2. Then begin **Phase 1: Application Foundation** (FastAPI, Postgres, Celery, Docker Compose), wrapping `app.pipelines.run.analyze_media` in a Celery task.

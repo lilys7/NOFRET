@@ -1,0 +1,66 @@
+[project]
+name = "nofret-backend"
+version = "0.1.0"
+description = "NOFRET backend: local-first ai pipeline and guitar music engine"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "pydantic>=2.8",
+    "pydantic-settings>=2.4",
+    "httpx>=0.27",
+    "numpy>=1.26",
+    "soundfile>=0.12",
+    "soxr>=0.3",
+    "librosa>=0.10",
+    "faster-whisper>=1.0",
+    "basic-pitch[onnx]>=0.4",
+    "onnxruntime>=1.18",
+    "opencv-python-headless>=4.9",
+    # resampy (basic pitch dependency) imports pkg_resources, removed in setuptools 81
+    "setuptools>=70,<81",
+]
+
+[project.optional-dependencies]
+openai = ["openai>=1.40"]
+
+[project.scripts]
+nofret = "app.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11"]
+
+[tool.uv]
+# basic pitch runs on its bundled onnx model; tensorflow/coreml are excluded because
+# tensorflow<=2.15 has no python 3.12 wheels and we want one backend on every platform
+override-dependencies = [
+    "tensorflow ; sys_platform == 'never'",
+    "tensorflow-macos ; sys_platform == 'never'",
+    "coremltools ; sys_platform == 'never'",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+ignore_missing_imports = true
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not local_models'"
+markers = [
+    "local_models: runs real local models (faster-whisper, basic pitch); slow, no api keys",
+    "ollama: requires a running ollama server with the configured model",
+]

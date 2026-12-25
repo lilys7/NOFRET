@@ -1,0 +1,42 @@
+# env and secrets
+.env
+.env.*
+!.env.example
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# node
+node_modules/
+.next/
+out/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+
+# media, models, data (never commit)
+*.wav
+*.mp3
+*.mp4
+*.mov
+*.m4a
+*.flac
+*.webm
+*.onnx
+*.pt
+*.tflite
+backend/eval/data/media/
+tmp/
+
+# os and editors
+.DS_Store
+.idea/
+.vscode/

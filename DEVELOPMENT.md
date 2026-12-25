@@ -1,0 +1,134 @@
+# NOFRET Development Guide
+
+Status: the **local AI pipeline prototype** (`backend/`, command-line only) works today; see section 2a
+and `AI_PIPELINE.md`. The web app, API server, database and Docker Compose stack do not exist
+yet. The commands in sections 3–6 describe what Phase 1 will create.
+
+## 1. Prerequisites
+
+| Tool | Required version | Notes |
+|---|---|---|
+| Node.js | 22 LTS or 24 | verified locally: v24.11.0 |
+| pnpm | 10.x | verified locally: 10.28.2 |
+| Python | **3.12** | verified locally: 3.12.1. Do not use the system 3.15; ML wheels lag new CPython releases |
+| uv | ≥ 0.5 | verified locally: 0.13.7 |
+| Docker Desktop | with Compose v2 | installed (29.9.3, Compose 5.7.0); **daemon must be running** |
+| ffmpeg | 6+ | verified locally: 9.1; required by the AI pipeline |
+| Ollama | recent | local LLM server for instruction extraction (`brew install ollama`) |
+
+macOS install of missing tools:
+
+```bash
+brew install ffmpeg ollama
+open -a Docker   # start the docker daemon
+```
+
+PostgreSQL and Redis do not need local installs. They run in Docker Compose.
+
+## 2. First-time setup (works now)
+
+```bash
+git clone https://github.com/lilys7/NOFRET.git
+cd NOFRET
+cp .env.example .env          # then fill in real values locally; never commit .env
+```
+
+## 2a. Local AI pipeline (works now, no api keys)
+
+```bash
+cd backend
+uv sync
+uv run nofret models pull                 # faster-whisper model
+ollama serve & ollama pull qwen2.5:7b-instruct
+uv run nofret doctor
+uv run nofret analyze /path/to/your/recording.mp4 --out ../tmp/analysis.json
+uv run pytest                              # unit tests
+uv run pytest -m local_models              # real local models
+```
+
+Note: `docker compose ...` fails with "no configuration file provided" until Phase 1 adds
+`docker-compose.yml`.
+
+## 3. Running the stack with Docker (after Phase 1)
+
+```bash
+docker compose up -d postgres redis minio        # infrastructure only
+docker compose run --rm api alembic upgrade head # apply migrations
+docker compose up api worker web                 # app services
+```
+
+- Web: http://localhost:3000
+- API: http://localhost:8000 (OpenAPI docs at `/docs`)
+- Health: `GET /health/live`, `GET /health/ready` (checks postgres, redis, storage)
+- MinIO console: http://localhost:9001
+
+## 4. Running services natively (after Phase 1)
+
+```bash
+# backend
+cd backend
+uv python install 3.12
+uv sync
+uv run alembic upgrade head
+uv run uvicorn app.main:app --reload --port 8000
+
+# worker (separate terminal)
+cd backend
+uv run celery -A app.workers.celery_app worker -Q default,cpu --loglevel=info
+
+# frontend (separate terminal)
+pnpm install
+pnpm --filter web dev
+```
+
+## 5. Quality checks (after Phase 1)
+
+```bash
+# backend
+cd backend
+uv run ruff format --check . && uv run ruff check .
+uv run mypy app
+uv run pytest tests/unit
+uv run pytest tests/integration          # requires compose services running
+uv run pytest -m live                    # real provider tests; skipped without api keys
+
+# frontend
+pnpm --filter web lint
+pnpm --filter web typecheck
+pnpm --filter web test
+pnpm --filter web build
+pnpm --filter web exec playwright test   # e2e, requires full stack
+```
+
+Test markers:
+- `unit`: pure logic, no I/O.
+- `integration`: real Postgres, Redis, and MinIO from compose. External AI providers are replaced
+  by recorded fixtures.
+- `local_models`: runs the real local models (faster-whisper, Basic Pitch, and Ollama with the extra
+  `ollama` marker). No keys are needed, and network is still blocked except localhost.
+- `live`: hits real cloud services (YouTube, optional OpenAI). Auto-skipped when the matching key is
+  absent, and never run on untrusted CI branches.
+
+## 6. Development mocks
+
+External providers have dev mocks (`Dev*Mock`) selectable via `*_PROVIDER=mock` env vars. They
+are only allowed when `APP_ENV` is `development` or `test`, and startup fails if a mock is configured
+in `production`. Mock results carry `source="dev_mock"`, and the UI labels them as mock data. A
+phase is never marked complete based on mocked results alone.
+
+## 7. Git workflow
+
+- `main` is always releasable and protected. Changes land via pull requests with green CI.
+- Branch naming: `phase-<n>/<short-topic>` (for example `phase-1/foundation`) or `fix/<topic>`.
+- Small, focused commits. Squash-merge PRs.
+- Database changes always ship with an Alembic migration that has a working `downgrade`.
+- Never commit `.env`, media files, model weights, or benchmark audio. Only annotations and
+  small, licensed fixtures go in the repo.
+
+## 8. Code conventions
+
+- Python: ruff (format + lint), mypy strict on `app/`, type hints everywhere, thin routes,
+  logic in services, and providers behind protocols.
+- TypeScript: strict mode, ESLint + Prettier, server state via TanStack Query, forms via React
+  Hook Form + Zod, and API types imported from `packages/api-types`.
+- Comments: short and lowercase. No decorative divider lines.

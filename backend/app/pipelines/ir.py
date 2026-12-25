@@ -1,0 +1,140 @@
+"""versioned intermediate representation shared by all pipelines.
+
+readers must accept every earlier minor version. breaking changes bump the major version.
+"""
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from app.ai.interfaces import Detection, NoteEvent, Transcript
+from app.media.ffmpeg import MediaInfo
+from app.music.tab import TabArrangement
+
+IR_SCHEMA_VERSION = "0.1.0"
+
+SourceType = Literal[
+    "transcript_explicit",
+    "transcript_inferred",
+    "audio_detected",
+    "vision_detected",
+    "music_theory_inferred",
+    "user_corrected",
+    "assumed_default",
+]
+PipelineStatus = Literal["pending", "running", "succeeded", "failed", "skipped", "unavailable"]
+InstructionType = Literal[
+    "tuning",
+    "capo",
+    "chord",
+    "chord_progression",
+    "finger_placement",
+    "picking_pattern",
+    "strumming_pattern",
+    "technique",
+    "section",
+    "tempo",
+    "other",
+]
+
+
+class PipelineRun(BaseModel):
+    name: Literal["speech", "audio", "vision"]
+    status: PipelineStatus = "pending"
+    provider: str | None = None
+    model: str | None = None
+    error: str | None = None
+    duration_seconds: float | None = None
+    notes: list[str] = Field(default_factory=list)
+
+
+class Instruction(BaseModel):
+    """one musical statement extracted from the transcript, with its evidence."""
+
+    id: str
+    type: InstructionType
+    source: SourceType
+    method: Literal["rule", "llm"]
+    extractor_model: str | None = None
+    segment_id: int
+    t_start: float
+    t_end: float
+    evidence: str
+    chord: str | None = None
+    chord_valid: bool | None = None
+    chords: list[str] = Field(default_factory=list)
+    tuning_name: str | None = None
+    tuning_open_midi: list[int] | None = None
+    capo_fret: int | None = None
+    string_ref: str | None = None
+    string_numbers: list[int] = Field(default_factory=list)
+    string_ambiguous: bool = False
+    fret: int | None = None
+    finger: str | None = None
+    technique: str | None = None
+    section: str | None = None
+    pattern: str | None = None
+    tempo_bpm: float | None = None
+
+
+class ChordEstimate(BaseModel):
+    start: float
+    end: float
+    label: str
+    score: float
+    source: SourceType = "audio_detected"
+
+
+class VisionFrame(BaseModel):
+    t: float
+    detections: list[Detection]
+    # raw detections only; no fretboard geometry yet, so never used for tab generation
+    suitable_for_tab: bool = False
+
+
+class Candidate(BaseModel):
+    value: str
+    source: SourceType
+    instruction_ids: list[str] = Field(default_factory=list)
+    support: int = 1
+    first_seen: float | None = None
+
+
+class ResolvedTuning(BaseModel):
+    name: str
+    open_midi: list[int]
+    status: Literal["explicit", "assumed_default", "conflicting"]
+    candidates: list[Candidate] = Field(default_factory=list)
+
+
+class ResolvedCapo(BaseModel):
+    fret: int
+    status: Literal["explicit", "not_stated", "conflicting"]
+    candidates: list[Candidate] = Field(default_factory=list)
+
+
+class Conflict(BaseModel):
+    kind: str
+    description: str
+    t: float | None = None
+    instruction_ids: list[str] = Field(default_factory=list)
+
+
+class AnalysisIR(BaseModel):
+    ir_schema_version: str = IR_SCHEMA_VERSION
+    media: MediaInfo
+    status: Literal["completed", "completed_with_warnings", "failed"] = "failed"
+    pipelines: dict[str, PipelineRun]
+    transcript: Transcript | None = None
+    instructions: list[Instruction] = Field(default_factory=list)
+    rejected_extractions: list[str] = Field(default_factory=list)
+    notes: list[NoteEvent] = Field(default_factory=list)
+    tempo_bpm: float | None = None
+    beat_times: list[float] = Field(default_factory=list)
+    chords: list[ChordEstimate] = Field(default_factory=list)
+    vision_frames: list[VisionFrame] = Field(default_factory=list)
+    tuning: ResolvedTuning | None = None
+    capo: ResolvedCapo | None = None
+    conflicts: list[Conflict] = Field(default_factory=list)
+    arrangement: TabArrangement | None = None
+    warnings: list[str] = Field(default_factory=list)
