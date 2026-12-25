@@ -1,9 +1,9 @@
 # NOFRET Project Status
 
 Last updated: 2026-12-25
-Current phase: **Phase 2 in progress. Phase 1 foundation is merged. Accounts, sessions, and the private library are being added.**
+Current phase: **Phase 3 done pending review. YouTube search, embeds, and authorized uploads work locally.**
 
-Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype. Phase 1 added the web app, API, Postgres, Redis, Celery, and Docker Compose. Phase 2 adds users, sessions, audit logs, and library items.
+Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype. Phases 1–2 added the web/API foundation and accounts. Phase 3 adds YouTube discovery, metadata storage, embeds, and rights-attested uploads.
 
 ## Phase tracker
 
@@ -11,8 +11,8 @@ Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype
 |---|---|---|
 | 0 | Repository audit and technical planning | done (pending review) |
 | 1 | Application foundation | done |
-| 2 | Database, authentication, user management | in progress: register, login, sessions, library ownership |
-| 3 | Song search and tutorial discovery | not started |
+| 2 | Database, authentication, user management | done: register, login, sessions, library ownership |
+| 3 | Song search and tutorial discovery | done: youtube search, metadata storage, embeds, authorized uploads |
 | 4 | Speech transcription and instruction extraction | partial: local faster-whisper + ollama extraction work from the command line on a real tutorial; no db persistence |
 | 5 | Audio analysis and note transcription | partial: basic pitch + librosa work; no benchmark, no source separation, no pattern detection |
 | 6 | Guitar music engine | mostly done: tunings, capo, mapping, chords, fingering dp, tab model (unit-tested) |
@@ -24,6 +24,22 @@ Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype
 | 12 | Testing, optimization, security | not started |
 | 13 | Production deployment | not started |
 | 14 | Scalability and mobile architecture | not started |
+
+## Phase 3 search, playback, and uploads (2026-12-25)
+
+**Verified (actually run):**
+- 143 unit tests pass. Discovery integration tests pass against local postgres, redis, and minio.
+- Live YouTube search with the configured key returned real tutorials. Results were stored and
+  shown in the search UI, including next-page tokens.
+- Tutorial pages play through the official YouTube embed. YouTube media is not downloaded.
+- A signed-in user uploaded a wav with rights attestation. The file was stored and validated
+  (`ready`, 1 second). Logged-out users are asked to log in. YouTube URLs are rejected as
+  analysis sources.
+- ruff, mypy, web lint, typecheck, and `next build` are clean.
+
+**Note:** Docker Desktop was factory reset after a disk-full engine corruption. Compose is
+running again with a fresh database. Apply migrations after a reset:
+`docker compose exec api uv run alembic upgrade head`.
 
 ## Local AI pipeline prototype (2026-12-25)
 
@@ -165,9 +181,8 @@ and nothing conflicts with the target architecture.
 - [x] Free disk space, then `ollama pull qwen2.5:7b-instruct`.
 - [x] Run `nofret analyze` on the user's authorized tutorial recording and review the result.
 - [ ] Re-run full `nofret analyze` with 7B after the compact schema and review capo resolution.
-- [ ] Re-save `.env`: `YOUTUBE_API_KEY` and `ROBOFLOW_API_KEY` were empty on disk at last check.
-- [ ] Provide API keys when ready: `OPENAI_API_KEY` (Phase 4), `YOUTUBE_API_KEY` (Phase 3),
-      `ROBOFLOW_API_KEY` (Phase 7).
+- [ ] Provide API keys when ready: `OPENAI_API_KEY` (Phase 4), `ROBOFLOW_API_KEY` (Phase 7).
+      `YOUTUBE_API_KEY` is configured locally for Phase 3 search.
 - [ ] Identify at least one authorized guitar tutorial recording for end-to-end testing.
 - [x] `DATABASE.md` and `SECURITY.md` for the Phase 2 account tables and auth controls.
 - [ ] Later phases will create: `README.md` expansion, `AI_PIPELINE.md`, `DEPLOYMENT.md`, API docs.
@@ -181,5 +196,5 @@ and nothing conflicts with the target architecture.
 
 ## Next recommended action
 
-1. Finish Phase 2 verification: auth tests, library ownership, and the register/login screens.
-2. Then begin **Phase 3: Song search and tutorial discovery**.
+1. Review Phase 3, then commit when ready.
+2. Then begin **Phase 4: Speech transcription and instruction extraction**.

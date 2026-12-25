@@ -1,7 +1,7 @@
 # NOFRET security
 
-This is the Phase 2 threat model for accounts, sessions, and the private library. Upload,
-analysis, and production hardening continue in later phases.
+This is the Phase 3 threat model for accounts, sessions, discovery, and authorized uploads.
+Analysis and production hardening continue in later phases.
 
 ## Assets
 
@@ -63,9 +63,15 @@ never include passwords or session tokens.
 - `SESSION_COOKIE_SECURE=true` in production HTTPS
 - CORS allows only configured origins and credentialed requests
 
+### Uploads
+
+Uploads require a signed-in user and an explicit rights attestation. The browser uploads to
+object storage with a short-lived presigned POST. The API then downloads the object to a temp
+file and validates magic bytes, size, duration, and an audio track with ffprobe. YouTube URLs
+are rejected as analysis sources.
+
 ## Out of scope until later phases
 
-- presigned uploads and media validation
 - per-user analysis quotas
 - production secret rotation, WAF, and Sentry
 - a full review of worker isolation

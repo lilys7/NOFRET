@@ -1,8 +1,9 @@
 # NOFRET Development Guide
 
-Status: the local AI pipeline, Phase 1 stack, and Phase 2 accounts/library are in this repo.
-Copy `.env.example` to `.env` before starting services. If host port 5432 is taken, set
-`POSTGRES_PORT=5433` and point `DATABASE_URL` at that port.
+Status: the local AI pipeline, Phase 1 stack, Phase 2 accounts/library, and Phase 3 search and
+uploads are in this repo. Copy `.env.example` to `.env` before starting services. If host port
+5432 is taken, set `POSTGRES_PORT=5433` and point `DATABASE_URL` at that port. Search needs
+`YOUTUBE_API_KEY`. Browser uploads need `S3_PUBLIC_ENDPOINT_URL=http://localhost:9000`.
 
 ## 1. Prerequisites
 
@@ -87,8 +88,8 @@ uv run ruff format --check . && uv run ruff check .
 uv run mypy app
 uv run pytest tests/unit
 uv run alembic upgrade head
-uv run pytest tests/integration          # requires compose services running
-uv run pytest -m live                    # real provider tests; skipped without api keys
+uv run pytest -m integration             # requires postgres, redis, and minio
+uv run pytest -m live                    # real youtube search; skipped without YOUTUBE_API_KEY
 
 # frontend
 pnpm --filter web lint
