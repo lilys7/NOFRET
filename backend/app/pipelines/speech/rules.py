@@ -29,11 +29,11 @@ _TUNING = re.compile(
 # six spoken note names in a row, e.g. "D, A, D, F sharp, A, D" (uppercase letters only, so the
 # article "a" is never read as a note). assumed to run from the 6th string to the 1st.
 _NOTE = r"[A-G](?:\s?(?:sharp|flat)|#|b)?"
-_SPELLED_TUNING = re.compile(rf"\b{_NOTE}(?:(?:\s*,\s*|\s+)(?:and\s+)?{_NOTE}){{5}}\b")
+SPELLED_TUNING_RE = re.compile(rf"\b{_NOTE}(?:(?:\s*,\s*|\s+)(?:and\s+)?{_NOTE}){{5}}\b")
 
 
 def _spelled_tuning(text: str) -> tuple[str, Tuning] | None:
-    m = _SPELLED_TUNING.search(text)
+    m = SPELLED_TUNING_RE.search(text)
     if not m:
         return None
     names = [

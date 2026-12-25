@@ -1,6 +1,6 @@
 # NOFRET Project Status
 
-Last updated: 2026-12-24
+Last updated: 2026-12-25
 Current phase: **Phase 0 complete. Local AI pipeline prototype built ahead of Phase 1 at the user's request.**
 
 Out-of-order work: you asked for a working local AI pipeline before the infrastructure phases, so parts of Phases 4, 5, 6, 7 and 8 exist as a command-line prototype (`backend/`, `nofret analyze`). There is no web app, API server, database, Celery or Docker setup yet (Phase 1–3).
@@ -13,7 +13,7 @@ Out-of-order work: you asked for a working local AI pipeline before the infrastr
 | 1 | Application foundation | not started |
 | 2 | Database, authentication, user management | not started |
 | 3 | Song search and tutorial discovery | not started |
-| 4 | Speech transcription and instruction extraction | partial: local faster-whisper + ollama extraction work from the command line; no db persistence, no real tutorial tested yet |
+| 4 | Speech transcription and instruction extraction | partial: local faster-whisper + ollama extraction work from the command line on a real tutorial; no db persistence |
 | 5 | Audio analysis and note transcription | partial: basic pitch + librosa work; no benchmark, no source separation, no pattern detection |
 | 6 | Guitar music engine | mostly done: tunings, capo, mapping, chords, fingering dp, tab model (unit-tested) |
 | 7 | Computer vision analysis | interface + local onnx detector only; no weights, no geometry, not evaluated |
@@ -25,32 +25,42 @@ Out-of-order work: you asked for a working local AI pipeline before the infrastr
 | 13 | Production deployment | not started |
 | 14 | Scalability and mobile architecture | not started |
 
-## Local AI pipeline prototype (2026-12-24)
+## Local AI pipeline prototype (2026-12-25)
 
 **Verified (actually run):**
-- 108 unit tests pass with all API keys removed and outbound network blocked (`uv run pytest`).
+- 132 unit tests pass with all API keys removed and outbound network blocked (`uv run pytest`).
 - 5 real local-model tests pass (`uv run pytest -m local_models`): faster-whisper `base.en`
   transcription with word timestamps, Basic Pitch detection of known pitches, and the full pipeline with
-  and without Ollama (`qwen2.5:3b-instruct`).
+  and without Ollama. Those Ollama tests used `qwen2.5:3b-instruct`, which has since been removed
+  from this machine (`ollama rm`). Re-run them with `NOFRET_TEST_OLLAMA_MODEL=qwen2.5:7b-instruct`,
+  or pull the 3B model again.
 - `nofret analyze` on a generated 12 s lesson video (macOS text-to-speech plus plucked tones) correctly
   resolved drop D and capo 2 and produced correct frets for the played notes. Vision was reported
   `unavailable` (no local weights).
 - ruff and mypy (strict) are clean.
 
-**Real tutorial run (22 min, 548 MB, user-supplied):** completed with warnings in about 10 min,
-with a peak of about 2.2 GB of memory. It detected open D tuning (explicit) and flagged a capo
-conflict: the recording uses capo 1, but the lesson is taught without one. The resolver picked 1,
-which is wrong. Most measures are flagged for review because of speech overlap. Fixes made
-from this run: Ollama context/output limits, accurate timeout errors, per-chunk failure isolation,
+**Real tutorial run (22 min, 548 MB, user-supplied):** the first full `nofret analyze` used
+`base.en` and `qwen2.5:3b-instruct` and completed with warnings in about 10 min, with a peak of
+about 2.2 GB of memory. It detected open D tuning (explicit) and flagged a capo conflict: the
+recording uses capo 1, but the lesson is taught without one. The resolver picked 1, which is
+wrong. Most measures are flagged for review because of speech overlap. Fixes made from this
+run: Ollama context/output limits, accurate timeout errors, per-chunk failure isolation,
 local-first whisper loading (no Hugging Face request when cached), a whisper vocabulary prompt,
 spelled-out tuning detection, and grounding checks for fret numbers, "Nth string from the
 top", and section names.
 
+**7B extraction on the saved transcript (2026-12-25):** keyword prefilter kept 202 of 310
+segments. Compact per-type output with `qwen2.5:7b-instruct` finished in 11.4 minutes, kept 31
+instructions, rejected 23, and truncated 0 chunks. The previous 7B filtered run took 15.2
+minutes and lost 3 chunks to the output cap. Open D (`DADF#AD`) was kept. The model also kept
+"you put a capo on the first fret" and did not extract "Without the capo". A full analyze
+with 7B was not re-run after this change.
+
 **Not verified:**
-- `qwen2.5:7b-instruct` (the configured default) was not pulled because of low disk space.
+- End-to-end `nofret analyze` timing with `qwen2.5:7b-instruct` after the compact schema.
 - The OpenAI providers are written but untested (no key, by design).
 - The vision detector has never run on real weights.
-- Timing and memory on long (20–30 min) files are unmeasured.
+- Peak memory of the 7B extraction run.
 
 **Decisions:**
 - Basic Pitch runs on its bundled ONNX model. TensorFlow and CoreML are excluded through uv overrides,
@@ -58,10 +68,13 @@ top", and section names.
 - faster-whisper receives pre-decoded 16 kHz audio, which avoids a PyAV API incompatibility
   (`metadata_errors`, av 19).
 - `setuptools<81` is pinned because `resampy` (a Basic Pitch dependency) imports `pkg_resources`.
-- LLM extraction schema fields are required but nullable, because constrained decoders skip
-  optional keys (observed with Ollama).
+- The LLM is asked for a compact per-type object (only the keys that type uses). Validation
+  still accepts omitted value fields, which default to none. List lengths and string lengths
+  are bounded, and each chunk returns at most 12 items.
 - LLM values outside an instruction's type are discarded (observed: a 3B model copied fret and
   finger values onto a capo instruction).
+- Musically irrelevant transcript segments are skipped before the LLM (`LLM_PREFILTER`, default
+  true). Evidence is still checked against the full transcript.
 
 ## Phase 0 audit findings
 
@@ -149,8 +162,9 @@ and nothing conflicts with the target architecture.
 - [ ] Review and approve the proposed substitutions (decisions 4, 5, 6) and the media-rights
       approach (R1).
 - [x] Start Docker Desktop and install ffmpeg.
-- [ ] Free disk space (only about 3.5 GB free), then `ollama pull qwen2.5:7b-instruct`.
-- [ ] Run `nofret analyze` on the user's authorized tutorial recording and review the result.
+- [x] Free disk space, then `ollama pull qwen2.5:7b-instruct`.
+- [x] Run `nofret analyze` on the user's authorized tutorial recording and review the result.
+- [ ] Re-run full `nofret analyze` with 7B after the compact schema and review capo resolution.
 - [ ] Re-save `.env`: `YOUTUBE_API_KEY` and `ROBOFLOW_API_KEY` were empty on disk at last check.
 - [ ] Provide API keys when ready: `OPENAI_API_KEY` (Phase 4), `YOUTUBE_API_KEY` (Phase 3),
       `ROBOFLOW_API_KEY` (Phase 7).
@@ -162,10 +176,11 @@ and nothing conflicts with the target architecture.
 
 - Basic Pitch detects instructor speech as notes. Affected measures are flagged `needs_review` but not
   filtered (see AI_PIPELINE.md, section 7).
-- Small local LLMs (3B) miss some stated instructions, such as chords and tuning. The rule-based
-  extractor still catches tuning and capo.
+- Small local LLMs miss some stated instructions. On the 7B compact extraction, "Without the
+  capo" was not extracted. The rule-based extractor still catches tuning and no-capo statements.
 
 ## Next recommended action
 
-1. Analyze the user's real tutorial recording with the local pipeline and record observed quality, timing and memory.
+1. Re-run full `nofret analyze` with `qwen2.5:7b-instruct` and review capo resolution, since the
+   7B extractor missed "Without the capo".
 2. Then begin **Phase 1: Application Foundation** (FastAPI, Postgres, Celery, Docker Compose), wrapping `app.pipelines.run.analyze_media` in a Celery task.

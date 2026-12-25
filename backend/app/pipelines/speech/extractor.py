@@ -16,32 +16,40 @@ from app.music.pitch import InvalidNoteError
 from app.music.tuning import STANDARD, InvalidTuningError, Tuning, resolve_tuning
 from app.pipelines.ir import Instruction
 from app.pipelines.speech.normalize import ORDINALS, normalize_string_reference
-from app.pipelines.speech.schemas import ExtractedInstruction, ExtractionResult
+from app.pipelines.speech.relevance import select_relevant
+from app.pipelines.speech.schemas import (
+    ALLOWED_VALUES,
+    ExtractedInstruction,
+    ExtractionResult,
+    generation_schema,
+)
 
 SYSTEM_PROMPT = """you extract guitar-teaching instructions from a timestamped tutorial transcript.
 
 rules:
 - report only what the instructor actually says. never guess or add musical knowledge.
 - every instruction must cite the segment_id it comes from and quote the exact words as evidence.
+  keep the quote short: only the words that support the instruction.
 - explicit=true only when the instructor directly states it; otherwise explicit=false.
 - copy string references verbatim into string_ref (for example "high E", "third string").
   do not convert them to numbers.
-- tuning_notes go from the lowest (6th) string to the highest (1st) string.
+- tuning_notes go from the lowest (6th) string to the highest (1st) string, exactly six names.
 - capo_fret only when a capo is mentioned. never infer a capo.
-- every field must be present. use null for anything that does not apply or was not said.
-- fill the value field that matches the type:
-  tuning -> tuning_name and/or tuning_notes; capo -> capo_fret; chord -> chord;
-  chord_progression -> chords; finger_placement -> string_ref and/or fret (and finger if said);
-  technique -> technique; section -> section; picking_pattern/strumming_pattern -> pattern;
-  tempo -> tempo_bpm.
+- write only the keys that belong to the instruction type. omit every other key. never write
+  null, and never write the word "null".
+- required keys for every item: type, segment_id, evidence, explicit, plus:
+  tuning -> tuning_name (and tuning_notes if the notes are spelled out);
+  capo -> capo_fret; chord -> chord; chord_progression -> chords;
+  finger_placement -> string_ref and fret (finger and chord only if said);
+  technique -> technique (string_ref, fret, finger only if said);
+  section -> section; picking_pattern/strumming_pattern -> pattern; tempo -> tempo_bpm.
+- return at most 12 instructions for this transcript chunk.
 - if there are no instructions, return {"instructions": []}.
 
-example segment: [4] (20.0s-23.0s) Now barre the fifth fret with your index finger.
+example segment: [4] (20.0s-23.0s) Put your index finger on the fifth fret of the high E string.
 example output item: {"type": "finger_placement", "segment_id": 4,
-  "evidence": "barre the fifth fret with your index finger", "explicit": true, "chord": null,
-  "chords": null, "tuning_name": null, "tuning_notes": null, "capo_fret": null,
-  "string_ref": null, "fret": 5, "finger": "index", "technique": null, "section": null,
-  "pattern": null, "tempo_bpm": null}
+  "evidence": "index finger on the fifth fret of the high E string", "explicit": true,
+  "string_ref": "high E string", "fret": 5, "finger": "index"}
 """
 
 
@@ -50,6 +58,8 @@ class ExtractionOutcome:
     instructions: list[Instruction] = field(default_factory=list)
     rejected: list[str] = field(default_factory=list)
     failed_chunks: list[str] = field(default_factory=list)
+    segments_total: int = 0
+    segments_sent: int = 0
 
 
 def _norm(text: str) -> str:
@@ -157,40 +167,11 @@ def _resolve_tuning(item: ExtractedInstruction) -> Tuning | None:
     return None
 
 
-# value fields that may be set for each instruction type; anything else the model filled in
-# (for example a fret copied from a neighbouring statement) is discarded
-VALUE_FIELDS = (
-    "chord",
-    "chords",
-    "tuning_name",
-    "tuning_notes",
-    "capo_fret",
-    "string_ref",
-    "fret",
-    "finger",
-    "technique",
-    "section",
-    "pattern",
-    "tempo_bpm",
-)
-FIELDS_BY_TYPE: dict[str, set[str]] = {
-    "tuning": {"tuning_name", "tuning_notes"},
-    "capo": {"capo_fret"},
-    "chord": {"chord"},
-    "chord_progression": {"chords"},
-    "finger_placement": {"string_ref", "fret", "finger", "chord"},
-    "technique": {"technique", "string_ref", "fret", "finger"},
-    "section": {"section"},
-    "picking_pattern": {"pattern"},
-    "strumming_pattern": {"pattern"},
-    "tempo": {"tempo_bpm"},
-    "other": set(),
-}
-
-
 def restrict_fields(item: ExtractedInstruction) -> ExtractedInstruction:
-    allowed = FIELDS_BY_TYPE[item.type]
-    return item.model_copy(update={f: None for f in VALUE_FIELDS if f not in allowed})
+    """clear value fields that do not belong to the instruction's type."""
+    allowed = set(ALLOWED_VALUES[item.type])
+    every = set().union(*ALLOWED_VALUES.values())
+    return item.model_copy(update={f: None for f in every - allowed})
 
 
 def _counted_from_edge(text: str) -> list[int] | None:
@@ -261,12 +242,20 @@ def extract_with_llm(
     tuning_hint: Tuning = STANDARD,
     max_chars: int = 4000,
     max_retries: int = 2,
+    prefilter: bool = True,
 ) -> ExtractionOutcome:
-    """tuning_hint is used only to resolve letter-named strings ('g string')."""
-    outcome = ExtractionOutcome()
+    """tuning_hint is used only to resolve letter-named strings ('g string').
+
+    with prefilter=True only musically relevant segments are sent to the llm. evidence is still
+    checked against the full transcript, so the grounding rules are unchanged.
+    """
+    outcome = ExtractionOutcome(segments_total=len(transcript.segments))
     by_id = {s.id: s for s in transcript.segments}
     idx = 0
-    for chunk in chunk_segments(transcript.segments, max_chars):
+    source = select_relevant(transcript.segments) if prefilter else transcript.segments
+    outcome.segments_sent = len(source)
+    wire_schema = generation_schema()
+    for chunk in chunk_segments(source, max_chars):
         try:
             result = generate_structured(
                 llm,
@@ -274,6 +263,7 @@ def extract_with_llm(
                 prompt=_format_chunk(chunk),
                 schema=ExtractionResult,
                 max_retries=max_retries,
+                json_schema=wire_schema,
             )
         except ProviderUnavailableError:
             raise

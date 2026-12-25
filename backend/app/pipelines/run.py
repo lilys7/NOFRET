@@ -80,6 +80,13 @@ def _run_speech(ir: AnalysisIR, wav: Path, providers: Providers, settings: Setti
                     llm,
                     max_chars=settings.llm_chunk_max_chars,
                     max_retries=settings.llm_max_retries,
+                    prefilter=settings.llm_prefilter,
+                )
+                run.notes.append(
+                    f"llm input: {outcome.segments_sent} of {outcome.segments_total} segments "
+                    "(musically relevant only)"
+                    if settings.llm_prefilter
+                    else f"llm input: all {outcome.segments_total} segments"
                 )
                 ir.instructions.extend(outcome.instructions)
                 ir.rejected_extractions.extend(outcome.rejected)

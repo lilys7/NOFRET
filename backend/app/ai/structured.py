@@ -2,6 +2,7 @@
 
 import json
 import logging
+from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
@@ -18,16 +19,17 @@ def generate_structured[T: BaseModel](
     prompt: str,
     schema: type[T],
     max_retries: int = 2,
+    json_schema: dict[str, Any] | None = None,
 ) -> T:
     """ask the llm for json matching `schema`; re-prompt with the validation error on failure.
 
     provider unavailability errors propagate immediately and are not retried here.
     """
-    json_schema = schema.model_json_schema()
+    wire_schema = json_schema or schema.model_json_schema()
     attempt_prompt = prompt
     last_error = ""
     for attempt in range(max_retries + 1):
-        raw = llm.complete_json(system=system, prompt=attempt_prompt, json_schema=json_schema)
+        raw = llm.complete_json(system=system, prompt=attempt_prompt, json_schema=wire_schema)
         try:
             return schema.model_validate(json.loads(raw))
         except (json.JSONDecodeError, ValidationError) as exc:

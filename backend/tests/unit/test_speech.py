@@ -153,13 +153,20 @@ NULL_FIELDS = dict.fromkeys(
 class TestLLMExtraction:
     def _run(self, t: Transcript, items: list[dict[str, Any]]):  # type: ignore[no-untyped-def]
         full = [{**NULL_FIELDS, **item} for item in items]
-        return extract_with_llm(t, FakeLLM(json.dumps({"instructions": full})))
+        return extract_with_llm(t, FakeLLM(json.dumps({"instructions": full})), prefilter=False)
 
-    def test_missing_keys_fail_validation(self) -> None:
-        partial = {"type": "capo", "segment_id": 0, "evidence": "capo on 2", "explicit": True}
+    def test_missing_base_key_fails_validation(self) -> None:
+        partial = {"type": "capo", "segment_id": 0, "evidence": "capo on 2", "capo_fret": 2}
         llm = FakeLLM(*[json.dumps({"instructions": [partial]})] * 3)
-        outcome = extract_with_llm(transcript("capo on 2"), llm)
+        outcome = extract_with_llm(transcript("capo on 2"), llm, prefilter=False)
         assert outcome.instructions == [] and len(outcome.failed_chunks) == 1
+
+    def test_missing_required_value_is_rejected_by_type_check(self) -> None:
+        item = {"type": "capo", "segment_id": 0, "evidence": "capo on 2", "explicit": True}
+        outcome = extract_with_llm(
+            transcript("capo on 2"), FakeLLM(json.dumps({"instructions": [item]})), prefilter=False
+        )
+        assert outcome.instructions == [] and "without capo_fret" in outcome.rejected[0]
 
     def test_valid_instructions_are_kept_and_normalized(self) -> None:
         t = transcript(
@@ -398,7 +405,7 @@ class TestLLMExtraction:
         }
         llm = FakeLLM("garbage", "garbage", json.dumps({"instructions": [good]}))
         t = transcript("x" * 3000, "capo on 2")
-        outcome = extract_with_llm(t, llm, max_chars=3000, max_retries=1)
+        outcome = extract_with_llm(t, llm, max_chars=3000, max_retries=1, prefilter=False)
         assert len(outcome.failed_chunks) == 1
         assert [i.capo_fret for i in outcome.instructions] == [2]
 
@@ -407,3 +414,131 @@ class TestLLMExtraction:
         chunks = chunk_segments(t.segments, max_chars=1000)
         assert len(chunks) > 1
         assert sum(len(c) for c in chunks) == 50
+
+
+class TestRelevanceFilter:
+    def test_keeps_musical_segments_and_the_one_after(self) -> None:
+        from app.pipelines.speech.relevance import select_relevant
+
+        t = transcript(
+            "I don't know why I'm saying any of this.",
+            "So from the top it should be D, A, D, F sharp, A, D.",
+            "And then if you want it to sound the same as the recording,",
+            "Let's start with the introduction.",
+            "Put your capo on the second fret.",
+            "Some more talking about my weekend.",
+        )
+        kept = [s.id for s in select_relevant(t.segments)]
+        assert kept == [1, 2, 3, 4, 5]
+
+    def test_chord_names_need_proper_case(self) -> None:
+        from app.pipelines.speech.relevance import is_musical
+
+        assert is_musical("play a Dsus2 here")
+        assert not is_musical("i am going to add some am and add stuff")
+
+    def test_prefilter_keeps_original_ids_for_evidence_checks(self) -> None:
+        t = transcript("talking about my weekend", "Put your capo on the second fret.")
+        llm = FakeLLM(
+            json.dumps(
+                {
+                    "instructions": [
+                        {
+                            **NULL_FIELDS,
+                            "type": "capo",
+                            "segment_id": 1,
+                            "evidence": "capo on the second fret",
+                            "explicit": True,
+                            "capo_fret": 2,
+                        }
+                    ]
+                }
+            )
+        )
+        outcome = extract_with_llm(t, llm)
+        assert outcome.segments_total == 2 and outcome.segments_sent == 1
+        assert [i.segment_id for i in outcome.instructions] == [1]
+        assert "[1]" in llm.prompts[0] and "weekend" not in llm.prompts[0]
+
+    def test_prefilter_can_be_disabled(self) -> None:
+        t = transcript("talking about my weekend", "Put your capo on the second fret.")
+        outcome = extract_with_llm(t, FakeLLM(json.dumps({"instructions": []})), prefilter=False)
+        assert outcome.segments_sent == 2
+
+
+class TestGenerationSchema:
+    def test_one_shape_per_type_with_no_nulls(self) -> None:
+        from app.pipelines.speech.schemas import ALLOWED_VALUES, generation_schema
+
+        branches = generation_schema()["properties"]["instructions"]["items"]["anyOf"]
+        assert len(branches) == len(ALLOWED_VALUES)
+        text = json.dumps(generation_schema())
+        assert '"null"' not in text
+
+    def test_capo_shape_is_short_and_requires_its_value(self) -> None:
+        from app.pipelines.speech.schemas import generation_schema
+
+        branches = generation_schema()["properties"]["instructions"]["items"]["anyOf"]
+        capo = next(b for b in branches if b["properties"]["type"]["enum"] == ["capo"])
+        assert set(capo["properties"]) == {
+            "type",
+            "segment_id",
+            "evidence",
+            "explicit",
+            "capo_fret",
+        }
+        assert "capo_fret" in capo["required"] and capo["additionalProperties"] is False
+
+    def test_compact_output_validates_and_fills_defaults(self) -> None:
+        from app.pipelines.speech.schemas import ExtractionResult
+
+        raw = (
+            '{"instructions": [{"type": "capo", "segment_id": 0, "evidence": "capo on 2", '
+            '"explicit": true, "capo_fret": 2}]}'
+        )
+        result = ExtractionResult.model_validate_json(raw)
+        assert result.instructions[0].capo_fret == 2 and result.instructions[0].fret is None
+
+    def test_extractor_sends_compact_schema(self) -> None:
+        seen: dict = {}
+
+        class Capture(FakeLLM):
+            def complete_json(self, *, system, prompt, json_schema):  # type: ignore[override]
+                seen["schema"] = json_schema
+                return json.dumps({"instructions": []})
+
+        extract_with_llm(transcript("hello"), Capture(), prefilter=False)
+        assert "anyOf" in seen["schema"]["properties"]["instructions"]["items"]
+
+    def test_prompt_asks_for_compact_items(self) -> None:
+        from app.pipelines.speech.extractor import SYSTEM_PROMPT
+
+        assert "omit every other key" in SYSTEM_PROMPT
+        assert "never write" in SYSTEM_PROMPT
+        assert "every field must be present" not in SYSTEM_PROMPT
+        assert '"chord": null' not in SYSTEM_PROMPT
+
+    def test_null_text_is_treated_as_missing(self) -> None:
+        from app.pipelines.speech.schemas import ExtractedInstruction
+
+        item = ExtractedInstruction.model_validate(
+            {
+                "type": "capo",
+                "segment_id": 0,
+                "evidence": "capo on 2",
+                "explicit": True,
+                "capo_fret": 2,
+                "chord": "null",
+            }
+        )
+        assert item.chord is None and item.capo_fret == 2
+
+    def test_wire_schema_caps_items_and_tuning_notes(self) -> None:
+        from app.pipelines.speech.schemas import MAX_ITEMS_PER_CHUNK, generation_schema
+
+        arr = generation_schema()["properties"]["instructions"]
+        assert arr["maxItems"] == MAX_ITEMS_PER_CHUNK
+        tuning = next(
+            b for b in arr["items"]["anyOf"] if b["properties"]["type"]["enum"] == ["tuning"]
+        )
+        assert tuning["properties"]["tuning_notes"]["maxItems"] == 6
