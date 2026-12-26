@@ -11,7 +11,7 @@ import redis
 import soundfile as sf
 from fastapi.testclient import TestClient
 
-from app.ai.interfaces import Transcript, TranscriptSegment
+from app.ai.interfaces import NoteEvent, NoteTranscription, Transcript, TranscriptSegment
 from app.core.config import get_settings
 from app.main import create_app
 from app.services.speech_job import run_speech_analysis
@@ -47,6 +47,23 @@ class FakeTranscriber:
                     end=2.0,
                     text="This lesson is in open D tuning with a capo on the second fret.",
                 )
+            ],
+        )
+
+
+class FakeNotes:
+    name = "fake"
+    model = "fake-pitch"
+
+    def transcribe_notes(self, audio_path: Path) -> NoteTranscription:
+        return NoteTranscription(
+            provider=self.name,
+            model=self.model,
+            notes=[
+                NoteEvent(start=0.1, end=0.4, pitch_midi=45, amplitude=0.8),
+                NoteEvent(start=0.5, end=0.8, pitch_midi=52, amplitude=0.7),
+                NoteEvent(start=0.9, end=1.2, pitch_midi=45, amplitude=0.8),
+                NoteEvent(start=1.3, end=1.6, pitch_midi=52, amplitude=0.7),
             ],
         )
 
@@ -116,6 +133,7 @@ def _run_inline(monkeypatch: pytest.MonkeyPatch) -> None:
             UUID(args[0]),
             transcriber_factory=lambda _settings: FakeTranscriber(),
             llm_factory=lambda _settings: FakeLLM(),
+            notes_factory=lambda _settings: FakeNotes(),
         )
 
         class Result:
@@ -182,6 +200,13 @@ def test_speech_analysis_persists_transcript_and_grounded_instructions(
     assert "tuning" in types
     assert "capo" in types
     assert instructions.json()["rejected_extractions"]
+    audio = client.get(f"/analyses/{analysis_id}/audio")
+    assert audio.status_code == 200, audio.text
+    pitches = {item["pitch_midi"] for item in audio.json()["notes"]}
+    assert pitches >= {45, 52}
+    pipelines = {item["name"]: item["status"] for item in body["pipelines"]}
+    assert pipelines["audio"] == "succeeded"
+    assert pipelines["vision"] == "skipped"
 
 
 def test_other_user_cannot_read_an_analysis(
@@ -206,3 +231,5 @@ def test_other_user_cannot_read_an_analysis(
     _register(stranger)
     hidden = stranger.get(f"/analyses/{analysis_id}")
     assert hidden.status_code == 404
+    hidden_audio = stranger.get(f"/analyses/{analysis_id}/audio")
+    assert hidden_audio.status_code == 404
