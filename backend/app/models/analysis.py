@@ -1,4 +1,4 @@
-"""speech analysis records, transcripts, and extracted instructions."""
+"""analysis records, transcripts, instructions, and audio events."""
 
 import uuid
 from datetime import datetime
@@ -34,6 +34,12 @@ class Analysis(TimestampMixin, Base):
     derived_audio_key: Mapped[str | None] = mapped_column(String(500), nullable=True)
     warnings: Mapped[list[str]] = mapped_column(JSONB, default=list)
     rejected_extractions: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    tempo_bpm: Mapped[float | None] = mapped_column(Float, nullable=True)
+    beat_times: Mapped[list[float]] = mapped_column(JSONB, default=list)
+    onset_times: Mapped[list[float]] = mapped_column(JSONB, default=list)
+    repeated_patterns: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    audio_provider: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    audio_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -48,6 +54,12 @@ class Analysis(TimestampMixin, Base):
     )
     observations = relationship(
         "MusicalObservation", back_populates="analysis", cascade="all, delete-orphan"
+    )
+    note_events = relationship(
+        "AudioNoteEvent", back_populates="analysis", cascade="all, delete-orphan"
+    )
+    chord_events = relationship(
+        "ChordEvent", back_populates="analysis", cascade="all, delete-orphan"
     )
 
 
@@ -137,3 +149,39 @@ class MusicalObservation(TimestampMixin, Base):
     ir_schema_version: Mapped[str] = mapped_column(String(32), default="0.1.0")
 
     analysis = relationship("Analysis", back_populates="observations")
+
+
+class AudioNoteEvent(TimestampMixin, Base):
+    __tablename__ = "audio_note_events"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    analysis_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("analyses.id", ondelete="CASCADE"), index=True
+    )
+    start_seconds: Mapped[float] = mapped_column(Float)
+    end_seconds: Mapped[float] = mapped_column(Float)
+    pitch_midi: Mapped[int] = mapped_column(Integer)
+    amplitude: Mapped[float] = mapped_column(Float)
+    model_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    model_version: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    ir_schema_version: Mapped[str] = mapped_column(String(32), default="0.1.0")
+
+    analysis = relationship("Analysis", back_populates="note_events")
+
+
+class ChordEvent(TimestampMixin, Base):
+    __tablename__ = "chord_events"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    analysis_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("analyses.id", ondelete="CASCADE"), index=True
+    )
+    start_seconds: Mapped[float] = mapped_column(Float)
+    end_seconds: Mapped[float] = mapped_column(Float)
+    label: Mapped[str] = mapped_column(String(16))
+    score: Mapped[float] = mapped_column(Float)
+    model_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    model_version: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    ir_schema_version: Mapped[str] = mapped_column(String(32), default="0.1.0")
+
+    analysis = relationship("Analysis", back_populates="chord_events")

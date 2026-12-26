@@ -145,7 +145,7 @@ export default function TutorialPage() {
               className="h-12 rounded-md border border-accent px-5 text-sm text-accent"
               onClick={() => analyze.mutate(readyUploadId)}
             >
-              Analyze speech
+              Analyze recording
             </button>
             {analyze.data ? (
               <p className="mt-3 text-sm">

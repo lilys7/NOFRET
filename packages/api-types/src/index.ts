@@ -82,6 +82,9 @@ export type Analysis = {
   speech_model: string | null;
   llm_provider: string | null;
   llm_model: string | null;
+  audio_provider: string | null;
+  audio_model: string | null;
+  tempo_bpm: number | null;
   warnings: string[];
   rejected_extractions: string[];
   pipelines: Array<{
@@ -126,4 +129,32 @@ export type InstructionList = {
     payload: Record<string, unknown>;
   }>;
   rejected_extractions: string[];
+};
+
+export type AudioAnalysis = {
+  analysis_id: string;
+  audio_provider: string | null;
+  audio_model: string | null;
+  tempo_bpm: number | null;
+  beat_times: number[];
+  onset_times: number[];
+  notes: Array<{
+    start_seconds: number;
+    end_seconds: number;
+    pitch_midi: number;
+    pitch_name: string;
+    amplitude: number;
+  }>;
+  chords: Array<{
+    start_seconds: number;
+    end_seconds: number;
+    label: string;
+    score: number;
+  }>;
+  patterns: Array<{
+    pitches: number[];
+    pitch_names: string[];
+    starts: number[];
+    occurrences: number;
+  }>;
 };

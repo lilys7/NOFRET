@@ -149,7 +149,7 @@ export default function UploadPage() {
             className="h-12 rounded-md border border-accent px-5 text-sm text-accent"
             onClick={() => analyze.mutate(readyUploadId)}
           >
-            Analyze speech
+            Analyze recording
           </button>
           {analyze.data ? (
             <p className="mt-3 text-sm">
@@ -174,7 +174,7 @@ export default function UploadPage() {
                 className="mt-3 text-sm text-accent hover:underline"
                 onClick={() => analyze.mutate(item.id)}
               >
-                Analyze speech
+                Analyze recording
               </button>
             ) : null}
           </li>

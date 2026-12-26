@@ -3,6 +3,8 @@
 from app.models.analysis import (
     Analysis,
     AnalysisJob,
+    AudioNoteEvent,
+    ChordEvent,
     MusicalObservation,
     PipelineRun,
     TranscriptSegment,
@@ -18,7 +20,9 @@ __all__ = [
     "Analysis",
     "AnalysisJob",
     "Artist",
+    "AudioNoteEvent",
     "AuditLog",
+    "ChordEvent",
     "LibraryItem",
     "MediaAsset",
     "MusicalObservation",

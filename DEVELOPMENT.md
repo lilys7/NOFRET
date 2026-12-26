@@ -1,11 +1,12 @@
 # NOFRET Development Guide
 
 Status: the local AI pipeline, Phase 1 stack, Phase 2 accounts/library, Phase 3 search and
-uploads, and Phase 4 speech analysis are in this repo. Copy `.env.example` to `.env` before
-starting services. If host port 5432 is taken, set `POSTGRES_PORT=5433` and point `DATABASE_URL`
-at that port. Search needs `YOUTUBE_API_KEY`. Browser uploads need
+uploads, Phase 4 speech analysis, and Phase 5 audio analysis are in this repo. Copy `.env.example`
+to `.env` before starting services. If host port 5432 is taken, set `POSTGRES_PORT=5433` and
+point `DATABASE_URL` at that port. Search needs `YOUTUBE_API_KEY`. Browser uploads need
 `S3_PUBLIC_ENDPOINT_URL=http://localhost:9000`. Speech analysis uses local faster-whisper and
-Ollama by default. Docker workers reach Ollama at `host.docker.internal:11434`.
+Ollama by default. Audio analysis uses local Basic Pitch and librosa. Docker workers reach
+Ollama at `host.docker.internal:11434`. Apply `0005_audio` after pulling this phase.
 
 ## 1. Prerequisites
 
@@ -92,7 +93,7 @@ uv run pytest tests/unit
 uv run alembic upgrade head
 uv run pytest -m integration             # requires postgres, redis, and minio
 uv run pytest -m live                    # real youtube search; skipped without YOUTUBE_API_KEY
-# integration tests cover speech analysis with fake transcribers; real local models stay on
+# integration tests cover speech and audio analysis with fake models; real local models stay on
 # `uv run pytest -m local_models`
 
 # frontend

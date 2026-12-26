@@ -71,6 +71,8 @@ class Settings(BaseSettings):
     # audio note transcription
     note_provider: Literal["basic_pitch"] = "basic_pitch"
     audio_sample_rate: int = 22050
+    audio_chunk_seconds: float = 20.0
+    audio_chunk_overlap_seconds: float = 0.5
 
     # vision object detection (local onnx weights only by default)
     vision_provider: Literal["onnx_yolo", "none"] = "onnx_yolo"

@@ -1,4 +1,4 @@
-"""create and read speech analyses for owned uploads."""
+"""create and read speech and audio analyses for owned uploads."""
 
 from datetime import timedelta
 from uuid import UUID, uuid4
@@ -11,14 +11,28 @@ from sqlalchemy.orm import selectinload
 from app.core.config import get_settings
 from app.core.rate_limit import enforce_analysis_rate_limit
 from app.db.base import utcnow
-from app.models import Analysis, AnalysisJob, MediaAsset, MusicalObservation, PipelineRun, User
+from app.models import (
+    Analysis,
+    AnalysisJob,
+    AudioNoteEvent,
+    ChordEvent,
+    MediaAsset,
+    MusicalObservation,
+    PipelineRun,
+    User,
+)
+from app.music.pitch import midi_to_name
 from app.pipelines.ir import IR_SCHEMA_VERSION
 from app.schemas.analysis import (
     AnalysisCreateRequest,
     AnalysisResponse,
+    AudioAnalysisResponse,
+    ChordEventResponse,
     InstructionListResponse,
     InstructionResponse,
+    NoteEventResponse,
     PipelineRunResponse,
+    RepeatedPatternResponse,
     TranscriptResponse,
     TranscriptSegmentResponse,
     TranscriptWordResponse,
@@ -42,6 +56,9 @@ def analysis_response(analysis: Analysis) -> AnalysisResponse:
         speech_model=analysis.speech_model,
         llm_provider=analysis.llm_provider,
         llm_model=analysis.llm_model,
+        audio_provider=analysis.audio_provider,
+        audio_model=analysis.audio_model,
+        tempo_bpm=analysis.tempo_bpm,
         warnings=list(analysis.warnings or []),
         rejected_extractions=list(analysis.rejected_extractions or []),
         pipelines=[
@@ -144,6 +161,9 @@ async def create_analysis(
         ir_schema_version=IR_SCHEMA_VERSION,
         warnings=[],
         rejected_extractions=[],
+        beat_times=[],
+        onset_times=[],
+        repeated_patterns=[],
     )
     db.add(analysis)
     await db.flush()
@@ -152,14 +172,8 @@ async def create_analysis(
             PipelineRun(
                 analysis_id=analysis.id,
                 name=name,
-                status="skipped" if name in {"audio", "vision"} else "pending",
-                notes=(
-                    ["audio analysis starts in a later phase"]
-                    if name == "audio"
-                    else ["vision analysis starts in a later phase"]
-                    if name == "vision"
-                    else []
-                ),
+                status="skipped" if name == "vision" else "pending",
+                notes=["vision analysis starts in a later phase"] if name == "vision" else [],
                 attempt=1,
             )
         )
@@ -262,4 +276,57 @@ async def get_instructions(
             for item in items
         ],
         rejected_extractions=list(analysis.rejected_extractions or []),
+    )
+
+
+async def get_audio(db: AsyncSession, owner: User, analysis_id: UUID) -> AudioAnalysisResponse:
+    analysis = await _load_analysis(db, owner, analysis_id)
+    notes = await db.execute(
+        select(AudioNoteEvent)
+        .where(AudioNoteEvent.analysis_id == analysis.id)
+        .order_by(AudioNoteEvent.start_seconds, AudioNoteEvent.pitch_midi)
+    )
+    chords = await db.execute(
+        select(ChordEvent)
+        .where(ChordEvent.analysis_id == analysis.id)
+        .order_by(ChordEvent.start_seconds)
+    )
+    patterns = []
+    for item in analysis.repeated_patterns or []:
+        pitches = [int(pitch) for pitch in item.get("pitches", [])]
+        patterns.append(
+            RepeatedPatternResponse(
+                pitches=pitches,
+                pitch_names=[midi_to_name(pitch) for pitch in pitches],
+                starts=[float(start) for start in item.get("starts", [])],
+                occurrences=int(item.get("occurrences", len(item.get("starts", [])))),
+            )
+        )
+    return AudioAnalysisResponse(
+        analysis_id=analysis.id,
+        audio_provider=analysis.audio_provider,
+        audio_model=analysis.audio_model,
+        tempo_bpm=analysis.tempo_bpm,
+        beat_times=[float(value) for value in (analysis.beat_times or [])],
+        onset_times=[float(value) for value in (analysis.onset_times or [])],
+        notes=[
+            NoteEventResponse(
+                start_seconds=item.start_seconds,
+                end_seconds=item.end_seconds,
+                pitch_midi=item.pitch_midi,
+                pitch_name=midi_to_name(item.pitch_midi),
+                amplitude=item.amplitude,
+            )
+            for item in notes.scalars()
+        ],
+        chords=[
+            ChordEventResponse(
+                start_seconds=item.start_seconds,
+                end_seconds=item.end_seconds,
+                label=item.label,
+                score=item.score,
+            )
+            for item in chords.scalars()
+        ],
+        patterns=patterns,
     )

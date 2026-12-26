@@ -1,7 +1,7 @@
 # NOFRET database
 
-Phase 4 adds speech analyses, transcripts, and extracted instructions. Media files stay in object
-storage, never in Postgres. YouTube audio and video are never downloaded.
+Phase 5 adds audio note events, chord estimates, tempo, onsets, and repeated patterns.
+Media files stay in object storage, never in Postgres. YouTube audio and video are never downloaded.
 
 ## Conventions
 
@@ -124,6 +124,11 @@ Only YouTube metadata is stored. Playback uses the official embed URL.
 | error | text | set when analysis fails |
 | speech_provider / speech_model | varchar | transcription provider actually used |
 | llm_provider / llm_model | varchar | extraction provider actually used |
+| audio_provider / audio_model | varchar | note transcription provider actually used |
+| tempo_bpm | float | estimated tempo, or null |
+| beat_times | jsonb | beat timestamps in seconds |
+| onset_times | jsonb | onset timestamps in seconds |
+| repeated_patterns | jsonb | repeated pitch figures and their start times |
 | derived_audio_key | varchar(500) | extracted wav in object storage |
 | warnings | jsonb | non-fatal issues, such as llm unavailable |
 | rejected_extractions | jsonb | llm items whose quotes were not in the transcript |
@@ -140,7 +145,7 @@ Only YouTube metadata is stored. Playback uses the official embed URL.
 | error | text | |
 | notes | jsonb | |
 
-Phase 4 runs preprocess and speech. Audio and vision are stored as skipped until later phases.
+Phase 5 runs preprocess, speech, and audio. Vision is stored as skipped until a later phase.
 
 ### `analysis_jobs`
 
@@ -176,6 +181,26 @@ Phase 4 runs preprocess and speech. Audio and vision are stored as skipped until
 | evidence | text | quote that must appear in the transcript |
 | payload | jsonb | remaining instruction fields |
 
+### `audio_note_events`
+
+| column | type | notes |
+|---|---|---|
+| id | uuid | primary key |
+| analysis_id | uuid | references `analyses.id`, cascade delete |
+| start_seconds / end_seconds | float | note timing |
+| pitch_midi | integer | midi note number |
+| amplitude | float | uncalibrated model score |
+
+### `chord_events`
+
+| column | type | notes |
+|---|---|---|
+| id | uuid | primary key |
+| analysis_id | uuid | references `analyses.id`, cascade delete |
+| start_seconds / end_seconds | float | estimate window |
+| label | varchar(16) | major or minor label |
+| score | float | template similarity, uncalibrated |
+
 ## Migrations
 
 ```bash
@@ -186,10 +211,11 @@ uv run alembic downgrade 0001_initial
 
 `0001_initial` is the empty Phase 1 baseline. `0002_accounts` creates the account tables.
 `0003_discovery` creates artists, songs, tutorials, and media_assets. `0004_speech` creates
-analyses, pipeline_runs, analysis_jobs, transcript_segments, and musical_observations. Each
-revision can be reversed with `downgrade`.
+analyses, pipeline_runs, analysis_jobs, transcript_segments, and musical_observations.
+`0005_audio` adds audio summary fields on analyses plus `audio_note_events` and `chord_events`.
+Each revision can be reversed with `downgrade`.
 
 ## Planned tables
 
-audio_note_events, chord_events, vision_observations, tuning_configurations, tab_arrangements,
+vision_observations, tuning_configurations, tab_arrangements,
 tab_sections, tab_measures, user_corrections, processing_logs, usage_records.
