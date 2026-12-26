@@ -4,7 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { FormEvent, useState } from "react";
-import type { Tutorial, UploadComplete, UploadCreate, UserResponse } from "@nofret/api-types";
+import type { Analysis, Tutorial, UploadComplete, UploadCreate, UserResponse } from "@nofret/api-types";
 import { api } from "@/lib/api";
 
 async function fetchMe(): Promise<UserResponse | null> {
@@ -25,6 +25,7 @@ export default function TutorialPage() {
   const [file, setFile] = useState<File | null>(null);
   const [rights, setRights] = useState(false);
   const [result, setResult] = useState<string | null>(null);
+  const [readyUploadId, setReadyUploadId] = useState<string | null>(null);
 
   const upload = useMutation({
     mutationFn: async () => {
@@ -57,11 +58,21 @@ export default function TutorialPage() {
     },
     onSuccess: (body) => {
       if (body.status === "ready") {
+        setReadyUploadId(body.id);
         setResult(`Upload ready. Duration ${Math.round(body.duration_seconds ?? 0)} seconds.`);
       } else {
+        setReadyUploadId(null);
         setResult(body.rejection_reason ?? "upload was rejected");
       }
     },
+  });
+
+  const analyze = useMutation({
+    mutationFn: (mediaAssetId: string) =>
+      api<Analysis>("/analyses", {
+        method: "POST",
+        body: JSON.stringify({ media_asset_id: mediaAssetId }),
+      }),
   });
 
   if (tutorial.isLoading) {
@@ -126,6 +137,25 @@ export default function TutorialPage() {
             </button>
           </form>
         )}
+        {readyUploadId ? (
+          <div className="mt-4">
+            {analyze.error ? <p className="mb-2 text-sm text-accent">{analyze.error.message}</p> : null}
+            <button
+              type="button"
+              className="h-12 rounded-md border border-accent px-5 text-sm text-accent"
+              onClick={() => analyze.mutate(readyUploadId)}
+            >
+              Analyze speech
+            </button>
+            {analyze.data ? (
+              <p className="mt-3 text-sm">
+                <Link href={`/analyses/${analyze.data.id}`} className="text-accent hover:underline">
+                  Open analysis
+                </Link>
+              </p>
+            ) : null}
+          </div>
+        ) : null}
       </section>
     </main>
   );

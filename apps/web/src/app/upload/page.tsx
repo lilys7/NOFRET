@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { FormEvent, useState } from "react";
-import type { UploadComplete, UploadCreate, UserResponse } from "@nofret/api-types";
+import type { Analysis, UploadComplete, UploadCreate, UserResponse } from "@nofret/api-types";
 import { api } from "@/lib/api";
 
 type UploadList = {
@@ -13,6 +13,10 @@ type UploadList = {
     status: string;
     rejection_reason: string | null;
   }>;
+};
+
+type AnalysisList = {
+  items: Analysis[];
 };
 
 async function fetchMe(): Promise<UserResponse | null> {
@@ -31,9 +35,15 @@ export default function UploadPage() {
     enabled: Boolean(me.data),
     queryFn: () => api<UploadList>("/users/me/uploads"),
   });
+  const analyses = useQuery({
+    queryKey: ["analyses"],
+    enabled: Boolean(me.data),
+    queryFn: () => api<AnalysisList>("/users/me/analyses"),
+  });
   const [file, setFile] = useState<File | null>(null);
   const [rights, setRights] = useState(false);
   const [result, setResult] = useState<string | null>(null);
+  const [readyUploadId, setReadyUploadId] = useState<string | null>(null);
 
   const upload = useMutation({
     mutationFn: async () => {
@@ -65,11 +75,24 @@ export default function UploadPage() {
     },
     onSuccess: async (body) => {
       if (body.status === "ready") {
+        setReadyUploadId(body.id);
         setResult(`Upload ready. Duration ${Math.round(body.duration_seconds ?? 0)} seconds.`);
       } else {
+        setReadyUploadId(null);
         setResult(body.rejection_reason ?? "upload was rejected");
       }
       await queryClient.invalidateQueries({ queryKey: ["uploads"] });
+    },
+  });
+
+  const analyze = useMutation({
+    mutationFn: (mediaAssetId: string) =>
+      api<Analysis>("/analyses", {
+        method: "POST",
+        body: JSON.stringify({ media_asset_id: mediaAssetId }),
+      }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["analyses"] });
     },
   });
 
@@ -118,6 +141,25 @@ export default function UploadPage() {
           Upload recording
         </button>
       </form>
+      {readyUploadId ? (
+        <div className="mt-4">
+          {analyze.error ? <p className="mb-2 text-sm text-accent">{analyze.error.message}</p> : null}
+          <button
+            type="button"
+            className="h-12 rounded-md border border-accent px-5 text-sm text-accent"
+            onClick={() => analyze.mutate(readyUploadId)}
+          >
+            Analyze speech
+          </button>
+          {analyze.data ? (
+            <p className="mt-3 text-sm">
+              <Link href={`/analyses/${analyze.data.id}`} className="text-accent hover:underline">
+                Open analysis
+              </Link>
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       <ul className="mt-10 space-y-3">
         {(uploads.data?.items ?? []).map((item) => (
           <li key={item.id} className="rounded-lg border border-secondary bg-surface p-4">
@@ -126,6 +168,24 @@ export default function UploadPage() {
               {item.status}
               {item.rejection_reason ? ` · ${item.rejection_reason}` : ""}
             </p>
+            {item.status === "ready" ? (
+              <button
+                type="button"
+                className="mt-3 text-sm text-accent hover:underline"
+                onClick={() => analyze.mutate(item.id)}
+              >
+                Analyze speech
+              </button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      <ul className="mt-10 space-y-3">
+        {(analyses.data?.items ?? []).map((item) => (
+          <li key={item.id} className="rounded-lg border border-secondary bg-surface p-4">
+            <Link href={`/analyses/${item.id}`} className="text-accent hover:underline">
+              Analysis {item.status}
+            </Link>
           </li>
         ))}
       </ul>

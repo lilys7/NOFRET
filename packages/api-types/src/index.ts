@@ -70,3 +70,60 @@ export type UploadComplete = {
   duration_seconds: number | null;
   rejection_reason: string | null;
 };
+
+export type Analysis = {
+  id: string;
+  media_asset_id: string;
+  tutorial_id: string | null;
+  status: string;
+  error: string | null;
+  ir_schema_version: string;
+  speech_provider: string | null;
+  speech_model: string | null;
+  llm_provider: string | null;
+  llm_model: string | null;
+  warnings: string[];
+  rejected_extractions: string[];
+  pipelines: Array<{
+    name: string;
+    status: string;
+    provider: string | null;
+    model: string | null;
+    error: string | null;
+    notes: string[];
+    duration_seconds: number | null;
+  }>;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+};
+
+export type Transcript = {
+  analysis_id: string;
+  speech_provider: string | null;
+  speech_model: string | null;
+  segments: Array<{
+    segment_index: number;
+    start_seconds: number;
+    end_seconds: number;
+    text: string;
+    words: Array<{ start: number; end: number; text: string; probability: number | null }>;
+  }>;
+};
+
+export type InstructionList = {
+  analysis_id: string;
+  items: Array<{
+    observation_key: string;
+    type: string;
+    source: string;
+    method: string;
+    extractor_model: string | null;
+    segment_index: number;
+    t_start: number;
+    t_end: number;
+    evidence: string;
+    payload: Record<string, unknown>;
+  }>;
+  rejected_extractions: string[];
+};
