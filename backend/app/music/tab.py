@@ -1,13 +1,16 @@
 """renderer-independent tab notation model and serialization."""
 
+from itertools import pairwise
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.music.diagrams import ChordDiagram
 from app.music.fingering import AssignedNote
+from app.music.patterns import PlayPattern
 from app.music.tuning import STRING_COUNT, Tuning
 
-TAB_SCHEMA_VERSION = "0.1.0"
+TAB_SCHEMA_VERSION = "0.2.0"
 Technique = Literal[
     "hammer_on", "pull_off", "slide", "bend", "mute", "harmonic", "palm_mute", "vibrato"
 ]
@@ -23,11 +26,19 @@ class TabNote(BaseModel):
     confidence: float | None = None
 
 
+class TabBeat(BaseModel):
+    index: int
+    start: float
+    end: float
+    notes: list[TabNote] = Field(default_factory=list)
+
+
 class TabMeasure(BaseModel):
     index: int
     start: float
     end: float
     notes: list[TabNote]
+    beats: list[TabBeat] = Field(default_factory=list)
     chord_labels: list[str] = Field(default_factory=list)
     needs_review: bool = False
     review_reasons: list[str] = Field(default_factory=list)
@@ -49,6 +60,8 @@ class TabArrangement(BaseModel):
     time_signature_assumed: bool = True
     tempo_bpm: float | None = None
     sections: list[TabSection]
+    chord_diagrams: list[ChordDiagram] = Field(default_factory=list)
+    patterns: list[PlayPattern] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -73,6 +86,30 @@ def measure_boundaries(
     return bounds
 
 
+def beats_for_measure(
+    start: float,
+    end: float,
+    beat_times: list[float],
+    notes: list[TabNote],
+) -> list[TabBeat]:
+    """split a measure into beats. one beat covering the whole measure if beats are missing."""
+    inner = [time for time in beat_times if start < time < end]
+    edges = [start, *inner, end]
+    beats: list[TabBeat] = []
+    for index, (beat_start, beat_end) in enumerate(pairwise(edges)):
+        if beat_end <= beat_start:
+            continue
+        beats.append(
+            TabBeat(
+                index=index,
+                start=round(beat_start, 3),
+                end=round(beat_end, 3),
+                notes=[note for note in notes if beat_start <= note.start < beat_end],
+            )
+        )
+    return beats or [TabBeat(index=0, start=round(start, 3), end=round(end, 3), notes=notes)]
+
+
 def build_arrangement(
     assigned: list[AssignedNote],
     tuning: Tuning,
@@ -83,6 +120,8 @@ def build_arrangement(
     end_time: float,
     sections: list[tuple[str, float]] | None = None,
     chord_labels: list[tuple[float, float, str]] | None = None,
+    chord_diagrams: list[ChordDiagram] | None = None,
+    patterns: list[PlayPattern] | None = None,
     warnings: list[str] | None = None,
     low_confidence_threshold: float = 0.35,
 ) -> TabArrangement:
@@ -115,6 +154,7 @@ def build_arrangement(
                 start=round(start, 3),
                 end=round(end, 3),
                 notes=notes,
+                beats=beats_for_measure(start, end, beat_times, notes),
                 chord_labels=labels,
                 needs_review=bool(reasons),
                 review_reasons=reasons,
@@ -137,6 +177,8 @@ def build_arrangement(
         capo=capo,
         tempo_bpm=round(tempo_bpm, 1) if tempo_bpm else None,
         sections=tab_sections,
+        chord_diagrams=chord_diagrams or [],
+        patterns=patterns or [],
         warnings=warnings or [],
     )
 
