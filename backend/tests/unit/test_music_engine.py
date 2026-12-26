@@ -1,6 +1,7 @@
 import pytest
 
 from app.music.chords import Voicing, check_voicing, identify_chords, parse_chord
+from app.music.diagrams import diagram_from_voicing, suggest_voicings
 from app.music.fingering import NoteIn, PositionEvidence, optimize_fingering
 from app.music.fretboard import (
     FretPosition,
@@ -8,7 +9,10 @@ from app.music.fretboard import (
     positions_for_pitch,
     sounding_pitch,
 )
+from app.music.patterns import parse_pattern
 from app.music.pitch import midi_to_name, note_to_midi, pitch_class
+from app.music.serialize import UnsupportedTabVersionError, dump_arrangement, load_arrangement
+from app.music.tab import TabArrangement, beats_for_measure, build_arrangement
 from app.music.tuning import PRESETS, STANDARD, Tuning, resolve_tuning, strings_with_pitch_class
 
 
@@ -171,6 +175,59 @@ class TestChords:
         assert identify_chords({9, 0, 4})[0].symbol == "Am"
 
 
+class TestDiagrams:
+    def test_open_c_diagram_is_found(self) -> None:
+        diagrams = suggest_voicings("C", STANDARD)
+        shapes = {tuple(item.frets) for item in diagrams}
+        assert (None, 3, 2, 0, 1, 0) in shapes
+        first = diagrams[0]
+        assert first.symbol == "C"
+        sounding = [pitch for pitch in first.sounding_midi if pitch is not None]
+        assert sounding[0] % 12 == parse_chord("C").root_pc
+
+    def test_f_barre_diagram_is_playable(self) -> None:
+        diagrams = suggest_voicings("F", STANDARD)
+        assert diagrams
+        assert any(item.uses_barre for item in diagrams)
+
+    def test_capo_changes_sounding_diagram_pitches(self) -> None:
+        g_shape = Voicing({6: 3, 5: 2, 4: 0, 3: 0, 2: 0, 1: 3})
+        diagram = diagram_from_voicing(g_shape, parse_chord("A"), STANDARD, capo=2)
+        assert diagram is not None
+        sounding = [pitch for pitch in diagram.sounding_midi if pitch is not None]
+        assert sounding
+        assert {pitch % 12 for pitch in sounding} <= parse_chord("A").pitch_classes
+
+    def test_drop_d_changes_available_shapes(self) -> None:
+        diagrams = suggest_voicings("D", PRESETS["drop_d"])
+        assert diagrams
+        assert any(item.frets[0] == 0 for item in diagrams)
+
+
+class TestPatterns:
+    def test_strum_pattern(self) -> None:
+        pattern = parse_pattern("D D U U D U")
+        assert pattern.kind == "strum"
+        assert [stroke.kind for stroke in pattern.strokes] == [
+            "down",
+            "down",
+            "up",
+            "up",
+            "down",
+            "up",
+        ]
+
+    def test_picking_pattern(self) -> None:
+        pattern = parse_pattern("p i m a")
+        assert pattern.kind == "pick"
+        assert [stroke.kind for stroke in pattern.strokes] == [
+            "thumb",
+            "index",
+            "middle",
+            "ring",
+        ]
+
+
 class TestFingering:
     def test_open_strings_preferred_without_evidence(self) -> None:
         notes = [NoteIn(i * 0.5, i * 0.5 + 0.4, p) for i, p in enumerate([45, 50, 55])]
@@ -211,3 +268,79 @@ class TestFingering:
         tuning = Tuning.from_note_names(["C", "G", "C", "G", "C", "E"])
         result = optimize_fingering([NoteIn(0, 1, 36)], tuning)
         assert result.assigned[0].position == FretPosition(6, 0)
+
+    def test_capo_keeps_relative_frets(self) -> None:
+        # f#2 is the open low string when the capo is on fret 2
+        result = optimize_fingering([NoteIn(0.0, 0.4, 42)], STANDARD, capo=2)
+        assert result.assigned[0].position == FretPosition(6, 0)
+
+
+class TestNotationSerialization:
+    def test_beats_group_notes(self) -> None:
+        notes = [
+            NoteIn(0.1, 0.3, 45, 0.8),
+            NoteIn(0.6, 0.8, 50, 0.8),
+            NoteIn(1.1, 1.3, 55, 0.8),
+        ]
+        assigned = optimize_fingering(notes, STANDARD).assigned
+        arrangement = build_arrangement(
+            assigned,
+            STANDARD,
+            0,
+            beat_times=[0.0, 0.5, 1.0, 1.5],
+            tempo_bpm=120,
+            end_time=1.6,
+        )
+        beats = [
+            beat
+            for section in arrangement.sections
+            for measure in section.measures
+            for beat in measure.beats
+        ]
+        assert len(beats) >= 3
+        assert [note.pitch_midi for beat in beats for note in beat.notes] == [45, 50, 55]
+
+    def test_round_trip_json(self) -> None:
+        assigned = optimize_fingering([NoteIn(0.1, 0.4, 45, 0.8)], STANDARD).assigned
+        arrangement = build_arrangement(
+            assigned,
+            STANDARD,
+            0,
+            beat_times=[],
+            tempo_bpm=None,
+            end_time=1.0,
+            chord_diagrams=suggest_voicings("C", STANDARD, limit=1),
+            patterns=[parse_pattern("D D U U D U")],
+        )
+        restored = load_arrangement(dump_arrangement(arrangement))
+        assert restored == arrangement
+        assert restored.schema_version == "0.2.0"
+        assert restored.patterns[0].strokes[0].kind == "down"
+
+    def test_loads_prior_minor_schema(self) -> None:
+        payload = TabArrangement(
+            schema_version="0.1.0",
+            tuning_name="standard",
+            tuning_open_midi=list(STANDARD.open_midi),
+            capo=0,
+            sections=[],
+        )
+        restored = load_arrangement(payload.model_dump_json())
+        assert restored.schema_version == "0.1.0"
+        assert restored.chord_diagrams == []
+
+    def test_rejects_unknown_schema(self) -> None:
+        payload = TabArrangement(
+            schema_version="9.0.0",
+            tuning_name="standard",
+            tuning_open_midi=list(STANDARD.open_midi),
+            capo=0,
+            sections=[],
+        )
+        with pytest.raises(UnsupportedTabVersionError):
+            load_arrangement(payload.model_dump_json())
+
+    def test_beats_for_measure_without_beat_times(self) -> None:
+        beats = beats_for_measure(0.0, 2.0, [], [])
+        assert len(beats) == 1
+        assert beats[0].start == 0.0 and beats[0].end == 2.0

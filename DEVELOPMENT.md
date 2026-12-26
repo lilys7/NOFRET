@@ -1,12 +1,13 @@
 # NOFRET Development Guide
 
 Status: the local AI pipeline, Phase 1 stack, Phase 2 accounts/library, Phase 3 search and
-uploads, Phase 4 speech analysis, and Phase 5 audio analysis are in this repo. Copy `.env.example`
-to `.env` before starting services. If host port 5432 is taken, set `POSTGRES_PORT=5433` and
-point `DATABASE_URL` at that port. Search needs `YOUTUBE_API_KEY`. Browser uploads need
-`S3_PUBLIC_ENDPOINT_URL=http://localhost:9000`. Speech analysis uses local faster-whisper and
-Ollama by default. Audio analysis uses local Basic Pitch and librosa. Docker workers reach
-Ollama at `host.docker.internal:11434`. Apply `0005_audio` after pulling this phase.
+uploads, Phase 4 speech analysis, Phase 5 audio analysis, and Phase 6 music engine are in this
+repo. Copy `.env.example` to `.env` before starting services. If host port 5432 is taken, set
+`POSTGRES_PORT=5433` and point `DATABASE_URL` at that port. Search needs `YOUTUBE_API_KEY`.
+Browser uploads need `S3_PUBLIC_ENDPOINT_URL=http://localhost:9000`. Speech analysis uses local
+faster-whisper and Ollama by default. Audio analysis uses local Basic Pitch and librosa. The
+music engine maps those notes to frets. Docker workers reach Ollama at
+`host.docker.internal:11434`. Apply `0005_audio` after pulling this phase.
 
 ## 1. Prerequisites
 
