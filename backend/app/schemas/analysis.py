@@ -111,6 +111,30 @@ class RepeatedPatternResponse(BaseModel):
     occurrences: int
 
 
+class SetupWindowResponse(BaseModel):
+    start_seconds: float
+    end_seconds: float
+    tuning_name: str
+    tuning_open_midi: list[int]
+    capo: int
+    tuning_status: str
+    capo_status: str
+    instruction_ids: list[str]
+    evidence: list[str]
+
+
+class SetupTimelineResponse(BaseModel):
+    analysis_id: UUID
+    duration_seconds: float
+    tuning_name: str
+    tuning_status: str
+    capo: int
+    capo_status: str
+    changes: bool
+    windows: list[SetupWindowResponse]
+    conflicts: list[str]
+
+
 class AudioAnalysisResponse(BaseModel):
     analysis_id: UUID
     audio_provider: str | None

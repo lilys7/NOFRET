@@ -116,6 +116,14 @@ def _analyze(settings: Settings, args: argparse.Namespace) -> int:
             f"tuning: {ir.tuning.name} ({ir.tuning.status}), "
             f"capo: {ir.capo.fret} ({ir.capo.status})"
         )
+    if ir.setup_windows:
+        print("setup timeline:")
+        for window in ir.setup_windows:
+            capo_label = f"capo {window.capo}" if window.capo else "no capo"
+            print(
+                f"  {window.start:.1f}s-{window.end:.1f}s  {window.tuning_name} "
+                f"({window.tuning_status}), {capo_label} ({window.capo_status})"
+            )
     print(
         f"instructions: {len(ir.instructions)}, rejected: {len(ir.rejected_extractions)}, "
         f"notes: {len(ir.notes)}, conflicts: {len(ir.conflicts)}"

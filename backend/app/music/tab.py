@@ -1,7 +1,8 @@
 """renderer-independent tab notation model and serialization."""
 
+from collections.abc import Sequence
 from itertools import pairwise
-from typing import Literal
+from typing import Literal, Protocol
 
 from pydantic import BaseModel, Field
 
@@ -10,10 +11,26 @@ from app.music.fingering import AssignedNote
 from app.music.patterns import PlayPattern
 from app.music.tuning import STRING_COUNT, Tuning
 
-TAB_SCHEMA_VERSION = "0.2.0"
+TAB_SCHEMA_VERSION = "0.3.0"
 Technique = Literal[
     "hammer_on", "pull_off", "slide", "bend", "mute", "harmonic", "palm_mute", "vibrato"
 ]
+
+
+class SetupLike(Protocol):
+    start: float
+    end: float
+    capo: int
+    tuning_name: str
+    tuning_open_midi: list[int]
+
+
+class TabSetupWindow(BaseModel):
+    start: float
+    end: float
+    tuning_name: str
+    tuning_open_midi: list[int]
+    capo: int
 
 
 class TabNote(BaseModel):
@@ -42,6 +59,9 @@ class TabMeasure(BaseModel):
     chord_labels: list[str] = Field(default_factory=list)
     needs_review: bool = False
     review_reasons: list[str] = Field(default_factory=list)
+    capo: int | None = None
+    tuning_name: str | None = None
+    tuning_open_midi: list[int] | None = None
 
 
 class TabSection(BaseModel):
@@ -62,6 +82,7 @@ class TabArrangement(BaseModel):
     sections: list[TabSection]
     chord_diagrams: list[ChordDiagram] = Field(default_factory=list)
     patterns: list[PlayPattern] = Field(default_factory=list)
+    setup_windows: list[TabSetupWindow] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -84,6 +105,25 @@ def measure_boundaries(
         bounds.append((t, min(t + fallback_seconds, end_time)))
         t += fallback_seconds
     return bounds
+
+
+def split_bounds_at(
+    bounds: list[tuple[float, float]], times: list[float]
+) -> list[tuple[float, float]]:
+    """split measure windows at setup changes so each measure has one capo and tuning."""
+    splits = sorted({t for t in times if t > 0})
+    out: list[tuple[float, float]] = []
+    for start, end in bounds:
+        cuts = [start, *[t for t in splits if start < t < end], end]
+        out.extend((a, b) for a, b in pairwise(cuts) if b > a)
+    return out
+
+
+def setup_for_time(windows: list[TabSetupWindow], t: float) -> TabSetupWindow | None:
+    for window in windows:
+        if window.start <= t < window.end:
+            return window
+    return windows[-1] if windows else None
 
 
 def beats_for_measure(
@@ -110,6 +150,21 @@ def beats_for_measure(
     return beats or [TabBeat(index=0, start=round(start, 3), end=round(end, 3), notes=notes)]
 
 
+def _tab_windows(windows: Sequence[SetupLike] | None) -> list[TabSetupWindow]:
+    if not windows:
+        return []
+    return [
+        TabSetupWindow(
+            start=window.start,
+            end=window.end,
+            tuning_name=window.tuning_name,
+            tuning_open_midi=list(window.tuning_open_midi),
+            capo=window.capo,
+        )
+        for window in windows
+    ]
+
+
 def build_arrangement(
     assigned: list[AssignedNote],
     tuning: Tuning,
@@ -124,8 +179,12 @@ def build_arrangement(
     patterns: list[PlayPattern] | None = None,
     warnings: list[str] | None = None,
     low_confidence_threshold: float = 0.35,
+    setup_windows: Sequence[SetupLike] | None = None,
 ) -> TabArrangement:
+    tab_windows = _tab_windows(setup_windows)
     bounds = measure_boundaries(beat_times, end_time)
+    if tab_windows:
+        bounds = split_bounds_at(bounds, [window.start for window in tab_windows])
     measures: list[TabMeasure] = []
     notes_sorted = sorted(assigned, key=lambda a: a.note.start)
     i = 0
@@ -148,6 +207,7 @@ def build_arrangement(
         if notes and sum(n.confidence or 0 for n in notes) / len(notes) < low_confidence_threshold:
             reasons.append("low note detection scores")
         labels = sorted({lbl for (cs, ce, lbl) in (chord_labels or []) if cs < end and ce > start})
+        active = setup_for_time(tab_windows, start)
         measures.append(
             TabMeasure(
                 index=idx,
@@ -158,6 +218,9 @@ def build_arrangement(
                 chord_labels=labels,
                 needs_review=bool(reasons),
                 review_reasons=reasons,
+                capo=active.capo if active else None,
+                tuning_name=active.tuning_name if active else None,
+                tuning_open_midi=list(active.tuning_open_midi) if active else None,
             )
         )
 
@@ -179,6 +242,7 @@ def build_arrangement(
         sections=tab_sections,
         chord_diagrams=chord_diagrams or [],
         patterns=patterns or [],
+        setup_windows=tab_windows,
         warnings=warnings or [],
     )
 
@@ -189,6 +253,13 @@ def render_ascii(arrangement: TabArrangement, measures_per_line: int = 4, cols: 
     labels = [n.rstrip("0123456789-") for n in reversed(tuning.low_to_high_names())]
     capo = f"capo {arrangement.capo} (frets relative to capo)" if arrangement.capo else "no capo"
     out = [f"tuning: {arrangement.tuning_name} ({' '.join(reversed(labels))}), {capo}"]
+    if len({(w.tuning_name, w.capo) for w in arrangement.setup_windows}) > 1:
+        out.append("setup timeline:")
+        for window in arrangement.setup_windows:
+            capo_label = f"capo {window.capo}" if window.capo else "no capo"
+            out.append(
+                f"  {window.start:.1f}s-{window.end:.1f}s  {window.tuning_name}, {capo_label}"
+            )
     for section in arrangement.sections:
         out.append(f"\n[{section.name}]")
         ms = section.measures

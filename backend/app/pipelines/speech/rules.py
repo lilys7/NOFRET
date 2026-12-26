@@ -19,7 +19,17 @@ _CAPO_PATTERNS = [
     re.compile(rf"\bcapo\s+(?:on|at)\s+(?:the\s+)?{_NUM}\b", re.I),
     re.compile(rf"\bcapo\s+{_NUM}\b", re.I),
 ]
-_NO_CAPO = re.compile(r"\b(no capo|without (?:a|the) capo|don'?t need (?:a|the) capo)\b", re.I)
+_NO_CAPO = re.compile(
+    r"\b("
+    r"no capo|"
+    r"without (?:a |the )?capo|"
+    r"don'?t need (?:a |the )?capo|"
+    r"take (?:the |your )?capo off|"
+    r"remove (?:the |your )?capo|"
+    r"capo off"
+    r")\b",
+    re.I,
+)
 _TUNING = re.compile(
     r"\b(drop d|dadgad|open d|open g|half[- ]step down|whole[- ]step down|e ?flat standard"
     r"|eb standard|d standard|standard tuning)\b",

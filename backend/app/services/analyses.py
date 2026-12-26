@@ -22,7 +22,8 @@ from app.models import (
     User,
 )
 from app.music.pitch import midi_to_name
-from app.pipelines.ir import IR_SCHEMA_VERSION
+from app.pipelines.ir import IR_SCHEMA_VERSION, Instruction
+from app.pipelines.setup import build_setup_timeline, summarize_setup
 from app.schemas.analysis import (
     AnalysisCreateRequest,
     AnalysisResponse,
@@ -33,6 +34,8 @@ from app.schemas.analysis import (
     NoteEventResponse,
     PipelineRunResponse,
     RepeatedPatternResponse,
+    SetupTimelineResponse,
+    SetupWindowResponse,
     TranscriptResponse,
     TranscriptSegmentResponse,
     TranscriptWordResponse,
@@ -94,12 +97,13 @@ def _reject_unsupported_source(payload: AnalysisCreateRequest) -> None:
     )
 
 
-async def _load_analysis(db: AsyncSession, owner: User, analysis_id: UUID) -> Analysis:
-    result = await db.execute(
-        select(Analysis)
-        .options(selectinload(Analysis.pipeline_runs))
-        .where(Analysis.id == analysis_id)
-    )
+async def _load_analysis(
+    db: AsyncSession, owner: User, analysis_id: UUID, *, media: bool = False
+) -> Analysis:
+    options = [selectinload(Analysis.pipeline_runs)]
+    if media:
+        options.append(selectinload(Analysis.media_asset))
+    result = await db.execute(select(Analysis).options(*options).where(Analysis.id == analysis_id))
     analysis = result.scalar_one_or_none()
     if analysis is None or analysis.owner_id != owner.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="analysis not found")
@@ -276,6 +280,65 @@ async def get_instructions(
             for item in items
         ],
         rejected_extractions=list(analysis.rejected_extractions or []),
+    )
+
+
+def _instruction_from_observation(item: MusicalObservation) -> Instruction | None:
+    payload = dict(item.payload or {})
+    payload.setdefault("id", item.observation_key)
+    payload.setdefault("type", item.type)
+    payload.setdefault("source", item.source)
+    payload.setdefault("method", item.method)
+    payload.setdefault("segment_id", item.segment_index)
+    payload.setdefault("t_start", item.t_start)
+    payload.setdefault("t_end", item.t_end)
+    payload.setdefault("evidence", item.evidence)
+    try:
+        return Instruction.model_validate(payload)
+    except ValueError:
+        return None
+
+
+async def get_setup(db: AsyncSession, owner: User, analysis_id: UUID) -> SetupTimelineResponse:
+    analysis = await _load_analysis(db, owner, analysis_id, media=True)
+    result = await db.execute(
+        select(MusicalObservation)
+        .where(MusicalObservation.analysis_id == analysis.id)
+        .order_by(MusicalObservation.t_start, MusicalObservation.observation_key)
+    )
+    instructions = [
+        inst
+        for item in result.scalars()
+        if (inst := _instruction_from_observation(item)) is not None
+    ]
+    duration = float(analysis.media_asset.duration_seconds or 0.0)
+    if duration <= 0:
+        duration = max((inst.t_end for inst in instructions), default=0.0)
+    windows, conflicts = build_setup_timeline(instructions, duration)
+    tuning, _tuning_obj, capo = summarize_setup(windows, instructions)
+    return SetupTimelineResponse(
+        analysis_id=analysis.id,
+        duration_seconds=duration,
+        tuning_name=tuning.name,
+        tuning_status=tuning.status,
+        capo=capo.fret,
+        capo_status=capo.status,
+        changes=len({(window.tuning_name, window.capo) for window in windows}) > 1,
+        windows=[
+            SetupWindowResponse(
+                start_seconds=window.start,
+                end_seconds=window.end,
+                tuning_name=window.tuning_name,
+                tuning_open_midi=window.tuning_open_midi,
+                capo=window.capo,
+                tuning_status=window.tuning_status,
+                capo_status=window.capo_status,
+                instruction_ids=window.instruction_ids,
+                evidence=window.evidence,
+            )
+            for window in windows
+        ],
+        conflicts=[conflict.description for conflict in conflicts],
     )
 
 

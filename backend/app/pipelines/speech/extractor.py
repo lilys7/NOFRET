@@ -35,6 +35,7 @@ rules:
   do not convert them to numbers.
 - tuning_notes go from the lowest (6th) string to the highest (1st) string, exactly six names.
 - capo_fret only when a capo is mentioned. never infer a capo.
+- if the instructor says there is no capo, or to take the capo off, capo_fret is 0.
 - write only the keys that belong to the instruction type. omit every other key. never write
   null, and never write the word "null".
 - required keys for every item: type, segment_id, evidence, explicit, plus:

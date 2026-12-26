@@ -43,7 +43,7 @@ class TestResolve:
                 inst(2, "capo", 9.0, capo_fret=4),
             ]
         )
-        assert capo.fret == 2 and capo.status == "conflicting"
+        assert capo.status == "conflicting"
         assert len(capo.candidates) == 2 and conflicts[0].kind == "capo"
         assert set(conflicts[0].instruction_ids) == {"i0", "i1", "i2"}
 

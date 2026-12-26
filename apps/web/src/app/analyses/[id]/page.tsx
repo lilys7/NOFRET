@@ -7,6 +7,7 @@ import type {
   Analysis,
   AudioAnalysis,
   InstructionList,
+  SetupTimeline,
   Transcript,
   UserResponse,
 } from "@nofret/api-types";
@@ -48,6 +49,11 @@ export default function AnalysisPage() {
     queryKey: ["analysis-audio", params.id],
     enabled: ready,
     queryFn: () => api<AudioAnalysis>(`/analyses/${params.id}/audio`),
+  });
+  const setup = useQuery({
+    queryKey: ["analysis-setup", params.id],
+    enabled: ready,
+    queryFn: () => api<SetupTimeline>(`/analyses/${params.id}/setup`),
   });
 
   if (me.isLoading || analysis.isLoading) {
@@ -98,6 +104,52 @@ export default function AnalysisPage() {
         <p className="mt-6 text-sm text-muted">
           Transcribing speech and detecting notes in the uploaded recording. This can take a few minutes.
         </p>
+      ) : null}
+
+      {setup.data ? (
+        <section className="mt-10">
+          <h2 className="text-xl text-text">Tuning and capo</h2>
+          {setup.data.changes ? (
+            <p className="mt-3 text-sm text-muted">
+              The setup changes during this recording. Each stretch follows the last caught
+              statement. A missed statement stays visible as carried.
+            </p>
+          ) : (
+            <p className="mt-3 text-sm text-muted">
+              {setup.data.tuning_name} · {setup.data.capo ? `capo ${setup.data.capo}` : "no capo"}
+            </p>
+          )}
+          <ul className="mt-4 space-y-3">
+            {setup.data.windows.map((window) => (
+              <li
+                key={`${window.start_seconds}-${window.end_seconds}-${window.capo}`}
+                className="rounded-lg border border-secondary bg-surface p-4"
+              >
+                <p className="text-text">
+                  {window.start_seconds.toFixed(1)}s – {window.end_seconds.toFixed(1)}s
+                </p>
+                <p className="mt-2 text-sm text-muted">
+                  {window.tuning_name} ({window.tuning_status}) ·{" "}
+                  {window.capo ? `capo ${window.capo}` : "no capo"} ({window.capo_status})
+                </p>
+                {window.evidence.length > 0 ? (
+                  <p className="mt-2 text-sm text-muted">{window.evidence.join(" · ")}</p>
+                ) : (
+                  <p className="mt-2 text-sm text-muted">
+                    No tuning or capo statement was caught for this stretch.
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+          {setup.data.conflicts.length > 0 ? (
+            <ul className="mt-4 space-y-2 text-sm text-muted">
+              {setup.data.conflicts.map((conflict) => (
+                <li key={conflict}>{conflict}</li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
       ) : null}
 
       {transcript.data ? (

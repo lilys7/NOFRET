@@ -11,7 +11,7 @@ from app.ai.interfaces import Detection, NoteEvent, Transcript
 from app.media.ffmpeg import MediaInfo
 from app.music.tab import TabArrangement
 
-IR_SCHEMA_VERSION = "0.1.0"
+IR_SCHEMA_VERSION = "0.2.0"
 
 SourceType = Literal[
     "transcript_explicit",
@@ -113,6 +113,23 @@ class ResolvedCapo(BaseModel):
     candidates: list[Candidate] = Field(default_factory=list)
 
 
+SetupFieldStatus = Literal["stated", "carried", "assumed_default", "not_stated"]
+
+
+class SetupWindow(BaseModel):
+    """one stretch of the recording that uses a single tuning and capo."""
+
+    start: float
+    end: float
+    tuning_name: str
+    tuning_open_midi: list[int]
+    capo: int
+    tuning_status: SetupFieldStatus
+    capo_status: SetupFieldStatus
+    instruction_ids: list[str] = Field(default_factory=list)
+    evidence: list[str] = Field(default_factory=list)
+
+
 class Conflict(BaseModel):
     kind: str
     description: str
@@ -135,6 +152,7 @@ class AnalysisIR(BaseModel):
     vision_frames: list[VisionFrame] = Field(default_factory=list)
     tuning: ResolvedTuning | None = None
     capo: ResolvedCapo | None = None
+    setup_windows: list[SetupWindow] = Field(default_factory=list)
     conflicts: list[Conflict] = Field(default_factory=list)
     arrangement: TabArrangement | None = None
     warnings: list[str] = Field(default_factory=list)

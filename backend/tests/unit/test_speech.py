@@ -93,6 +93,9 @@ class TestRuleBased:
             ("put the capo at the fifth fret", 5),
             ("capo 7 for this one", 7),
             ("you don't need a capo", 0),
+            ("Without the capo", 0),
+            ("take the capo off", 0),
+            ("capo off for this part", 0),
         ],
     )
     def test_capo_phrasings(self, text: str, fret: int) -> None:

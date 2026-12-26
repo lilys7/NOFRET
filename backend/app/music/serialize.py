@@ -2,7 +2,7 @@
 
 from app.music.tab import TAB_SCHEMA_VERSION, TabArrangement
 
-SUPPORTED_TAB_VERSIONS = {"0.1.0", "0.2.0"}
+SUPPORTED_TAB_VERSIONS = {"0.1.0", "0.2.0", "0.3.0"}
 
 
 class UnsupportedTabVersionError(ValueError):
