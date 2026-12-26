@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import type {
   Analysis,
+  AudioAnalysis,
   InstructionList,
   Transcript,
   UserResponse,
@@ -43,6 +44,11 @@ export default function AnalysisPage() {
     enabled: ready,
     queryFn: () => api<InstructionList>(`/analyses/${params.id}/instructions`),
   });
+  const audio = useQuery({
+    queryKey: ["analysis-audio", params.id],
+    enabled: ready,
+    queryFn: () => api<AudioAnalysis>(`/analyses/${params.id}/audio`),
+  });
 
   if (me.isLoading || analysis.isLoading) {
     return <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-16 text-muted">Loading analysis…</main>;
@@ -66,10 +72,11 @@ export default function AnalysisPage() {
 
   return (
     <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-16">
-      <h1 className="text-3xl text-text">Speech analysis</h1>
+      <h1 className="text-3xl text-text">Analysis</h1>
       <p className="mt-3 text-sm text-muted">
         Status: {analysis.data.status}
         {analysis.data.speech_model ? ` · ${analysis.data.speech_provider}/${analysis.data.speech_model}` : ""}
+        {analysis.data.audio_model ? ` · ${analysis.data.audio_provider}/${analysis.data.audio_model}` : ""}
       </p>
       {analysis.data.error ? <p className="mt-3 text-sm text-accent">{analysis.data.error}</p> : null}
       {analysis.data.warnings.length > 0 ? (
@@ -88,7 +95,9 @@ export default function AnalysisPage() {
         ))}
       </ul>
       {ACTIVE.has(analysis.data.status) ? (
-        <p className="mt-6 text-sm text-muted">Transcribing the uploaded recording. This can take a few minutes.</p>
+        <p className="mt-6 text-sm text-muted">
+          Transcribing speech and detecting notes in the uploaded recording. This can take a few minutes.
+        </p>
       ) : null}
 
       {transcript.data ? (
@@ -129,6 +138,56 @@ export default function AnalysisPage() {
               {instructions.data.rejected_extractions.length} extracted items were rejected because the quote was
               not in the transcript.
             </p>
+          ) : null}
+        </section>
+      ) : null}
+
+      {audio.data ? (
+        <section className="mt-10">
+          <h2 className="text-xl text-text">Detected notes and chords</h2>
+          <p className="mt-3 text-sm text-muted">
+            {audio.data.notes.length} notes
+            {audio.data.tempo_bpm ? ` · about ${Math.round(audio.data.tempo_bpm)} bpm` : ""}
+            {` · ${audio.data.onset_times.length} onsets`}
+          </p>
+          {audio.data.chords.length > 0 ? (
+            <ul className="mt-4 space-y-2 text-sm text-muted">
+              {audio.data.chords.slice(0, 24).map((chord) => (
+                <li key={`${chord.start_seconds}-${chord.label}`}>
+                  {chord.label} · {chord.start_seconds.toFixed(1)}s – {chord.end_seconds.toFixed(1)}s
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-3 text-sm text-muted">No confident major or minor chord estimates.</p>
+          )}
+          <ul className="mt-4 space-y-2">
+            {audio.data.notes.slice(0, 40).map((note) => (
+              <li
+                key={`${note.start_seconds}-${note.pitch_midi}`}
+                className="rounded-lg border border-secondary bg-surface p-3 text-sm"
+              >
+                <span className="text-text">{note.pitch_name}</span>
+                <span className="ml-2 text-muted">
+                  {note.start_seconds.toFixed(2)}s – {note.end_seconds.toFixed(2)}s
+                </span>
+              </li>
+            ))}
+          </ul>
+          {audio.data.notes.length > 40 ? (
+            <p className="mt-3 text-sm text-muted">Showing the first 40 detected notes.</p>
+          ) : null}
+          {audio.data.patterns.length > 0 ? (
+            <div className="mt-6">
+              <h3 className="text-text">Repeated patterns</h3>
+              <ul className="mt-3 space-y-2 text-sm text-muted">
+                {audio.data.patterns.slice(0, 8).map((pattern) => (
+                  <li key={`${pattern.pitch_names.join("-")}-${pattern.starts[0]}`}>
+                    {pattern.pitch_names.join(" ")} · {pattern.occurrences} times
+                  </li>
+                ))}
+              </ul>
+            </div>
           ) : null}
         </section>
       ) : null}
