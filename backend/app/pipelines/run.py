@@ -119,7 +119,13 @@ def _run_audio(
     try:
         model = providers.notes()
         run.provider, run.model = model.name, model.model
-        result = analyze_audio(wav, model, settings.audio_sample_rate)
+        result = analyze_audio(
+            wav,
+            model,
+            settings.audio_sample_rate,
+            chunk_seconds=settings.audio_chunk_seconds,
+            overlap_seconds=settings.audio_chunk_overlap_seconds,
+        )
         ir.notes, ir.tempo_bpm, ir.beat_times, ir.chords = (
             result.notes,
             result.tempo_bpm,

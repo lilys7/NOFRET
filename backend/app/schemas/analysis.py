@@ -33,6 +33,9 @@ class AnalysisResponse(BaseModel):
     speech_model: str | None
     llm_provider: str | None
     llm_model: str | None
+    audio_provider: str | None = None
+    audio_model: str | None = None
+    tempo_bpm: float | None = None
     warnings: list[str]
     rejected_extractions: list[str]
     pipelines: list[PipelineRunResponse]
@@ -84,3 +87,37 @@ class InstructionListResponse(BaseModel):
     analysis_id: UUID
     items: list[InstructionResponse]
     rejected_extractions: list[str]
+
+
+class NoteEventResponse(BaseModel):
+    start_seconds: float
+    end_seconds: float
+    pitch_midi: int
+    pitch_name: str
+    amplitude: float
+
+
+class ChordEventResponse(BaseModel):
+    start_seconds: float
+    end_seconds: float
+    label: str
+    score: float
+
+
+class RepeatedPatternResponse(BaseModel):
+    pitches: list[int]
+    pitch_names: list[str]
+    starts: list[float]
+    occurrences: int
+
+
+class AudioAnalysisResponse(BaseModel):
+    analysis_id: UUID
+    audio_provider: str | None
+    audio_model: str | None
+    tempo_bpm: float | None
+    beat_times: list[float]
+    onset_times: list[float]
+    notes: list[NoteEventResponse]
+    chords: list[ChordEventResponse]
+    patterns: list[RepeatedPatternResponse]

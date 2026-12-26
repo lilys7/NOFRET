@@ -1,4 +1,4 @@
-"""speech analysis endpoints for authorized uploads."""
+"""speech and audio analysis endpoints for authorized uploads."""
 
 from uuid import UUID
 
@@ -9,6 +9,7 @@ from app.schemas.analysis import (
     AnalysisCreateRequest,
     AnalysisListResponse,
     AnalysisResponse,
+    AudioAnalysisResponse,
     InstructionListResponse,
     TranscriptResponse,
 )
@@ -39,6 +40,11 @@ async def get_instructions(
     analysis_id: UUID, db: DbSession, user: CurrentUser
 ) -> InstructionListResponse:
     return await analysis_service.get_instructions(db, user, analysis_id)
+
+
+@router.get("/analyses/{analysis_id}/audio", response_model=AudioAnalysisResponse)
+async def get_audio(analysis_id: UUID, db: DbSession, user: CurrentUser) -> AudioAnalysisResponse:
+    return await analysis_service.get_audio(db, user, analysis_id)
 
 
 @router.get("/users/me/analyses", response_model=AnalysisListResponse)
