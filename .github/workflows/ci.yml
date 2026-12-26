@@ -80,7 +80,7 @@ jobs:
           client.create_bucket(Bucket="nofret-media")
           PY
       - run: uv run pytest -q
-      - run: uv run pytest -q -m integration tests/integration/test_auth.py tests/integration/test_discovery.py tests/integration/test_migrations.py
+      - run: uv run pytest -q -m integration tests/integration/test_auth.py tests/integration/test_discovery.py tests/integration/test_analyses.py tests/integration/test_migrations.py
 
   web:
     runs-on: ubuntu-latest

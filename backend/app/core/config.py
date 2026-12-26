@@ -94,7 +94,12 @@ class Settings(BaseSettings):
     max_upload_bytes: int = 524288000
     max_media_duration_seconds: int = 2400
     media_retention_days: int = 30
+    analysis_soft_time_limit_seconds: int = 1800
+    analysis_hard_time_limit_seconds: int = 2100
+    job_expiration_hours: int = 6
+    user_max_analyses_per_day: int = 10
     rate_limit_search_per_minute: int = 60
+    rate_limit_analyses_per_hour: int = 20
 
 
 @lru_cache

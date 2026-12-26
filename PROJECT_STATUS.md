@@ -1,9 +1,9 @@
 # NOFRET Project Status
 
 Last updated: 2026-12-25
-Current phase: **Phase 3 done pending review. YouTube search, embeds, and authorized uploads work locally.**
+Current phase: **Phase 4 done pending review. Authorized uploads can be transcribed, and grounded instructions are stored.**
 
-Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype. Phases 1–2 added the web/API foundation and accounts. Phase 3 adds YouTube discovery, metadata storage, embeds, and rights-attested uploads.
+Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype. Phases 1–2 added the web/API foundation and accounts. Phase 3 adds YouTube discovery, metadata storage, embeds, and rights-attested uploads. Phase 4 persists timestamped transcripts and grounded instructions from authorized uploads.
 
 ## Phase tracker
 
@@ -13,7 +13,7 @@ Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype
 | 1 | Application foundation | done |
 | 2 | Database, authentication, user management | done: register, login, sessions, library ownership |
 | 3 | Song search and tutorial discovery | done: youtube search, metadata storage, embeds, authorized uploads |
-| 4 | Speech transcription and instruction extraction | partial: local faster-whisper + ollama extraction work from the command line on a real tutorial; no db persistence |
+| 4 | Speech transcription and instruction extraction | done: ffmpeg preprocess, local timestamped transcription, grounded extraction, persistence |
 | 5 | Audio analysis and note transcription | partial: basic pitch + librosa work; no benchmark, no source separation, no pattern detection |
 | 6 | Guitar music engine | mostly done: tunings, capo, mapping, chords, fingering dp, tab model (unit-tested) |
 | 7 | Computer vision analysis | interface + local onnx detector only; no weights, no geometry, not evaluated |
@@ -24,6 +24,23 @@ Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype
 | 12 | Testing, optimization, security | not started |
 | 13 | Production deployment | not started |
 | 14 | Scalability and mobile architecture | not started |
+
+## Phase 4 speech transcription and instruction extraction (2026-12-25)
+
+**Verified (actually run):**
+- 147 unit tests pass. Analysis integration tests pass against local postgres, redis, and minio.
+- A signed-in user uploaded a short spoken lesson wav. The worker extracted 16 kHz audio,
+  transcribed it with faster-whisper `base.en` (timestamps 0.0s–7.1s), and extracted grounded
+  tuning, capo, and finger-placement instructions with Ollama `qwen2.5:7b-instruct`.
+- The analysis page shows status, transcript timestamps, and extracted evidence. Logged-out
+  requests get 401. YouTube URLs are rejected as analysis sources. OpenAI without a key raises
+  a clear unavailable error and is never selected automatically.
+- Search still returns live YouTube results. ruff, mypy, web lint, typecheck, and `next build`
+  are clean.
+
+**Note:** Docker workers reach host Ollama at `host.docker.internal:11434` and reuse the host
+faster-whisper cache. Apply `0004_speech` after pulling this phase:
+`docker compose exec api uv run alembic upgrade head`.
 
 ## Phase 3 search, playback, and uploads (2026-12-25)
 
@@ -196,5 +213,5 @@ and nothing conflicts with the target architecture.
 
 ## Next recommended action
 
-1. Review Phase 3, then commit when ready.
-2. Then begin **Phase 4: Speech transcription and instruction extraction**.
+1. Review Phase 4, then commit when ready.
+2. Then begin **Phase 5: Audio analysis and note transcription**.

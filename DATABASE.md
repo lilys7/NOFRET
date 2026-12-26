@@ -1,7 +1,7 @@
 # NOFRET database
 
-Phase 3 adds songs, tutorials, and upload records. Media files stay in object storage, never in
-Postgres. YouTube audio and video are never downloaded.
+Phase 4 adds speech analyses, transcripts, and extracted instructions. Media files stay in object
+storage, never in Postgres. YouTube audio and video are never downloaded.
 
 ## Conventions
 
@@ -112,6 +112,70 @@ Only YouTube metadata is stored. Playback uses the official embed URL.
 | rejection_reason | text | set when validation fails |
 | retention_expires_at | timestamptz | |
 
+### `analyses`
+
+| column | type | notes |
+|---|---|---|
+| id | uuid | primary key |
+| owner_id | uuid | references `users.id`, cascade delete |
+| media_asset_id | uuid | references `media_assets.id`, cascade delete |
+| tutorial_id | uuid | optional linked tutorial |
+| status | varchar(32) | queued, preprocessing, analyzing, completed, completed_with_warnings, failed |
+| error | text | set when analysis fails |
+| speech_provider / speech_model | varchar | transcription provider actually used |
+| llm_provider / llm_model | varchar | extraction provider actually used |
+| derived_audio_key | varchar(500) | extracted wav in object storage |
+| warnings | jsonb | non-fatal issues, such as llm unavailable |
+| rejected_extractions | jsonb | llm items whose quotes were not in the transcript |
+
+### `pipeline_runs`
+
+| column | type | notes |
+|---|---|---|
+| id | uuid | primary key |
+| analysis_id | uuid | references `analyses.id`, cascade delete |
+| name | varchar(32) | `preprocess`, `speech`, `audio`, or `vision` |
+| status | varchar(32) | pending, running, succeeded, failed, skipped, unavailable |
+| provider / model | varchar | |
+| error | text | |
+| notes | jsonb | |
+
+Phase 4 runs preprocess and speech. Audio and vision are stored as skipped until later phases.
+
+### `analysis_jobs`
+
+| column | type | notes |
+|---|---|---|
+| id | uuid | primary key |
+| analysis_id | uuid | references `analyses.id`, cascade delete |
+| celery_task_id | varchar(64) | |
+| idempotency_key | varchar(200) | unique |
+| status | varchar(32) | |
+| expires_at | timestamptz | |
+
+### `transcript_segments`
+
+| column | type | notes |
+|---|---|---|
+| id | uuid | primary key |
+| analysis_id | uuid | references `analyses.id`, cascade delete |
+| segment_index | integer | whisper segment id |
+| start_seconds / end_seconds | float | timestamps from the transcriber |
+| text | text | verbatim transcript text |
+| words | jsonb | optional word timestamps |
+
+### `musical_observations`
+
+| column | type | notes |
+|---|---|---|
+| id | uuid | primary key |
+| analysis_id | uuid | references `analyses.id`, cascade delete |
+| observation_key | varchar(64) | stable id within the analysis |
+| type | varchar(32) | tuning, capo, chord, and other instruction types |
+| source | varchar(32) | transcript_explicit or transcript_inferred |
+| evidence | text | quote that must appear in the transcript |
+| payload | jsonb | remaining instruction fields |
+
 ## Migrations
 
 ```bash
@@ -121,12 +185,11 @@ uv run alembic downgrade 0001_initial
 ```
 
 `0001_initial` is the empty Phase 1 baseline. `0002_accounts` creates the account tables.
-`0003_discovery` creates artists, songs, tutorials, and media_assets. Each revision can be
-reversed with `downgrade`.
+`0003_discovery` creates artists, songs, tutorials, and media_assets. `0004_speech` creates
+analyses, pipeline_runs, analysis_jobs, transcript_segments, and musical_observations. Each
+revision can be reversed with `downgrade`.
 
 ## Planned tables
 
-analyses, pipeline_runs, analysis_jobs,
-transcript_segments, musical_observations, audio_note_events, chord_events,
-vision_observations, tuning_configurations, tab_arrangements, tab_sections, tab_measures,
-user_corrections, processing_logs, usage_records.
+audio_note_events, chord_events, vision_observations, tuning_configurations, tab_arrangements,
+tab_sections, tab_measures, user_corrections, processing_logs, usage_records.

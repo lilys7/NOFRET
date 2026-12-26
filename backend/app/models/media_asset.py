@@ -32,3 +32,4 @@ class MediaAsset(TimestampMixin, Base):
     )
 
     owner = relationship("User", back_populates="media_assets")
+    analyses = relationship("Analysis", back_populates="media_asset", cascade="all, delete-orphan")
