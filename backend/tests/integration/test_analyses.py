@@ -204,6 +204,11 @@ def test_speech_analysis_persists_transcript_and_grounded_instructions(
     assert audio.status_code == 200, audio.text
     pitches = {item["pitch_midi"] for item in audio.json()["notes"]}
     assert pitches >= {45, 52}
+    setup = client.get(f"/analyses/{analysis_id}/setup")
+    assert setup.status_code == 200, setup.text
+    assert setup.json()["tuning_name"] == "open_d"
+    assert setup.json()["capo"] == 2
+    assert setup.json()["windows"]
     pipelines = {item["name"]: item["status"] for item in body["pipelines"]}
     assert pipelines["audio"] == "succeeded"
     assert pipelines["vision"] == "skipped"
@@ -233,3 +238,5 @@ def test_other_user_cannot_read_an_analysis(
     assert hidden.status_code == 404
     hidden_audio = stranger.get(f"/analyses/{analysis_id}/audio")
     assert hidden_audio.status_code == 404
+    hidden_setup = stranger.get(f"/analyses/{analysis_id}/setup")
+    assert hidden_setup.status_code == 404

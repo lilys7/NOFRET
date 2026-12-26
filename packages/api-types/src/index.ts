@@ -131,6 +131,28 @@ export type InstructionList = {
   rejected_extractions: string[];
 };
 
+export type SetupTimeline = {
+  analysis_id: string;
+  duration_seconds: number;
+  tuning_name: string;
+  tuning_status: string;
+  capo: number;
+  capo_status: string;
+  changes: boolean;
+  windows: Array<{
+    start_seconds: number;
+    end_seconds: number;
+    tuning_name: string;
+    tuning_open_midi: number[];
+    capo: number;
+    tuning_status: string;
+    capo_status: string;
+    instruction_ids: string[];
+    evidence: string[];
+  }>;
+  conflicts: string[];
+};
+
 export type AudioAnalysis = {
   analysis_id: string;
   audio_provider: string | null;

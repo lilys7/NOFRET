@@ -1,7 +1,7 @@
 # NOFRET Project Status
 
 Last updated: 2026-12-25
-Current phase: **Phase 6 done pending review. The music engine can map notes to frets, build chord diagrams, and serialize tab notation.**
+Current phase: **Phase 6 done, with the tuning/capo timeline fix in place. Tabs still need a later rendering phase.**
 
 Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype. Phases 1–2 added the web/API foundation and accounts. Phase 3 adds YouTube discovery, metadata storage, embeds, and rights-attested uploads. Phase 4 persists timestamped transcripts and grounded instructions from authorized uploads. Phase 5 persists audio analysis from those same uploads. Phase 6 finishes the deterministic music engine used to turn notes into frets.
 
@@ -17,13 +17,25 @@ Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype
 | 5 | Audio analysis and note transcription | done: chunked basic pitch, librosa onsets/tempo/chords, pattern detection, first onset metrics, web persistence |
 | 6 | Guitar music engine | done: tunings, capo, mapping, chords, fingering dp, diagrams, patterns, beats, json serialization |
 | 7 | Computer vision analysis | interface + local onnx detector only; no weights, no geometry, not evaluated |
-| 8 | Multimodal reconciliation | initial: tuning/capo/chord conflicts, placement evidence, review flags |
+| 8 | Multimodal reconciliation | initial: carry-forward tuning/capo timeline, chord conflicts, placement evidence, review flags |
 | 9 | Tab generation and rendering | not started |
 | 10 | Video synchronization and tab editing | not started |
 | 11 | Complete product experience | not started |
 | 12 | Testing, optimization, security | not started |
 | 13 | Production deployment | not started |
 | 14 | Scalability and mobile architecture | not started |
+
+## Tuning and capo timeline (2026-12-25)
+
+**Verified (actually run):**
+- 171 unit tests pass, including the real-lesson pattern: capo 1, then "Without the capo", then
+  capo 1 again. Notes after the no-capo statement map with capo 0. ruff and mypy are clean.
+- 18 integration tests pass. `GET /analyses/{id}/setup` returns the timeline from stored
+  instructions, so an existing analysis can be reread without a new transcription pass.
+- Rebuilding the timeline from the saved 22-minute tutorial instructions yields open D with
+  capo 1 from 12.9s, no capo from 42.6s, then capo 1 from 99.0s. The earlier majority vote
+  that applied capo 1 to the whole lesson is gone.
+- The web analysis page shows the setup timeline. Saved tab rendering is still later work.
 
 ## Phase 6 guitar music engine (2026-12-25)
 
@@ -36,8 +48,7 @@ Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype
 - Suggested C diagrams in standard tuning include the open `x32010` shape, ranked with C in
   the bass. ruff and mypy are clean.
 - The web analysis still stops at notes and chords. Turning an analysis into a saved, visible
-  tab is later work. The known tuning/capo resolver bug is still open and should be fixed
-  before tabs are treated as the instructor's arrangement.
+  tab is later work.
 
 ## Phase 5 audio analysis and note transcription (2026-12-25)
 
@@ -105,8 +116,9 @@ running again with a fresh database. Apply migrations after a reset:
 **Real tutorial run (22 min, 548 MB, user-supplied):** the first full `nofret analyze` used
 `base.en` and `qwen2.5:3b-instruct` and completed with warnings in about 10 min, with a peak of
 about 2.2 GB of memory. It detected open D tuning (explicit) and flagged a capo conflict: the
-recording uses capo 1, but the lesson is taught without one. The resolver picked 1, which is
-wrong. Most measures are flagged for review because of speech overlap. Fixes made from this
+recording uses capo 1, but the lesson is taught without one. The earlier resolver picked 1 for the whole lesson, which was
+wrong for the section taught without a capo. The timeline fix now follows each caught
+statement. Most measures are flagged for review because of speech overlap. Fixes made from this
 run: Ollama context/output limits, accurate timeout errors, per-chunk failure isolation,
 local-first whisper loading (no Hugging Face request when cached), a whisper vocabulary prompt,
 spelled-out tuning detection, and grounding checks for fret numbers, "Nth string from the
@@ -243,6 +255,6 @@ and nothing conflicts with the target architecture.
 
 ## Next recommended action
 
-1. Review Phase 6, then commit when ready.
-2. Fix the tuning/capo resolver before tabs are shown as the real arrangement.
-3. Then begin **Phase 7: Computer vision analysis**, or Phase 8 if reconciliation should come first.
+1. Review the tuning/capo timeline, then commit when ready.
+2. Then begin **Phase 7: Computer vision analysis**, or Phase 8 if reconciliation should come first.
+3. Show generated tabs only after they use the setup in effect at each timestamp.

@@ -1,20 +1,30 @@
 """combine pipeline observations into a tuning, capo and arrangement, keeping all conflicts."""
 
-from collections import defaultdict
-
 from app.ai.interfaces import NoteEvent
 from app.music.chords import InvalidChordError, parse_chord
-from app.music.fingering import NoteIn, PositionEvidence, optimize_fingering
+from app.music.fingering import (
+    AssignedNote,
+    FingeringResult,
+    NoteIn,
+    PositionEvidence,
+    optimize_fingering,
+)
 from app.music.fretboard import FretPosition, playable_range
 from app.music.tab import TabArrangement, build_arrangement
-from app.music.tuning import STANDARD, Tuning
+from app.music.tuning import Tuning
 from app.pipelines.ir import (
-    Candidate,
     ChordEstimate,
     Conflict,
     Instruction,
     ResolvedCapo,
     ResolvedTuning,
+    SetupWindow,
+)
+from app.pipelines.setup import (
+    build_setup_timeline,
+    summarize_setup,
+    tuning_from_window,
+    window_at,
 )
 
 # how long a stated finger placement is treated as evidence after it is said
@@ -24,87 +34,24 @@ LOW_NOTE_TOLERANCE = 0.02
 CHORD_MATCH_WINDOW = 8.0
 
 
-def _ranked(groups: dict[str, list[Instruction]]) -> list[Candidate]:
-    cands = [
-        Candidate(
-            value=value,
-            source="transcript_explicit"
-            if any(i.source == "transcript_explicit" for i in insts)
-            else "transcript_inferred",
-            instruction_ids=[i.id for i in insts],
-            support=len({i.segment_id for i in insts}),
-            first_seen=min(i.t_start for i in insts),
-        )
-        for value, insts in groups.items()
-    ]
-    return sorted(cands, key=lambda c: (-c.support, c.first_seen or 0.0, c.value))
-
-
 def resolve_tuning(
     instructions: list[Instruction],
 ) -> tuple[ResolvedTuning, Tuning, list[Conflict]]:
-    groups: dict[str, list[Instruction]] = defaultdict(list)
-    tunings: dict[str, Tuning] = {}
-    for inst in instructions:
-        if inst.type == "tuning" and inst.tuning_open_midi:
-            key = ",".join(map(str, inst.tuning_open_midi))
-            groups[key].append(inst)
-            tunings[key] = Tuning(inst.tuning_name or "custom", tuple(inst.tuning_open_midi))
-    if not groups:
-        resolved = ResolvedTuning(
-            name=STANDARD.name, open_midi=list(STANDARD.open_midi), status="assumed_default"
-        )
-        return resolved, STANDARD, []
-    cands = _ranked(groups)
-    best = tunings[cands[0].value]
-    for c in cands:
-        c.value = f"{tunings[c.value].name} ({c.value})"
-    conflicts = []
-    if len(groups) > 1:
-        conflicts.append(
-            Conflict(
-                kind="tuning",
-                description="transcript mentions different tunings: "
-                + ", ".join(c.value for c in cands),
-                instruction_ids=[i for c in cands for i in c.instruction_ids],
-            )
-        )
-    status = "conflicting" if conflicts else "explicit"
-    return (
-        ResolvedTuning(
-            name=best.name, open_midi=list(best.open_midi), status=status, candidates=cands
-        ),
-        best,
-        conflicts,
-    )
+    windows, conflicts = build_setup_timeline(instructions)
+    resolved, tuning, _capo = summarize_setup(windows, instructions)
+    return resolved, tuning, [c for c in conflicts if c.kind == "tuning"]
 
 
 def resolve_capo(instructions: list[Instruction]) -> tuple[ResolvedCapo, list[Conflict]]:
-    groups: dict[str, list[Instruction]] = defaultdict(list)
-    for inst in instructions:
-        if inst.type == "capo" and inst.capo_fret is not None:
-            groups[str(inst.capo_fret)].append(inst)
-    if not groups:
-        return ResolvedCapo(fret=0, status="not_stated"), []
-    cands = _ranked(groups)
-    conflicts = []
-    if len(groups) > 1:
-        conflicts.append(
-            Conflict(
-                kind="capo",
-                description="transcript mentions different capo positions: "
-                + ", ".join(c.value for c in cands),
-                instruction_ids=[i for c in cands for i in c.instruction_ids],
-            )
-        )
-    return (
-        ResolvedCapo(
-            fret=int(cands[0].value),
-            status="conflicting" if conflicts else "explicit",
-            candidates=cands,
-        ),
-        conflicts,
-    )
+    windows, conflicts = build_setup_timeline(instructions)
+    _tuning, _t, capo = summarize_setup(windows, instructions)
+    return capo, [c for c in conflicts if c.kind == "capo"]
+
+
+def notes_in_window(notes: list[NoteEvent], window: SetupWindow, last: bool) -> list[NoteEvent]:
+    if last:
+        return [n for n in notes if n.start >= window.start]
+    return [n for n in notes if window.start <= n.start < window.end]
 
 
 def audio_range_conflicts(notes: list[NoteEvent], tuning: Tuning, capo: int) -> list[Conflict]:
@@ -127,16 +74,32 @@ def audio_range_conflicts(notes: list[NoteEvent], tuning: Tuning, capo: int) -> 
     ]
 
 
+def audio_range_conflicts_for_timeline(
+    notes: list[NoteEvent], windows: list[SetupWindow]
+) -> list[Conflict]:
+    conflicts: list[Conflict] = []
+    for index, window in enumerate(windows):
+        window_notes = notes_in_window(notes, window, last=index == len(windows) - 1)
+        conflicts.extend(
+            audio_range_conflicts(window_notes, tuning_from_window(window), window.capo)
+        )
+    return conflicts
+
+
 def chord_conflicts(
-    instructions: list[Instruction], audio_chords: list[ChordEstimate], capo: int
+    instructions: list[Instruction],
+    audio_chords: list[ChordEstimate],
+    capo: int,
+    windows: list[SetupWindow] | None = None,
 ) -> list[Conflict]:
     """compare stated chord shapes (relative to the capo) with audio chords (sounding pitch)."""
     conflicts = []
     for inst in instructions:
         if inst.type != "chord" or not inst.chord or not inst.chord_valid:
             continue
+        active_capo = window_at(windows, inst.t_start).capo if windows else capo
         try:
-            sounding = parse_chord(inst.chord).transpose(capo)
+            sounding = parse_chord(inst.chord).transpose(active_capo)
         except InvalidChordError:
             continue
         nearby = [
@@ -158,7 +121,8 @@ def chord_conflicts(
                     kind="chord",
                     description=(
                         f"instructor names {inst.chord} (sounds as {sounding.symbol} with capo "
-                        f"{capo}); audio suggests {', '.join(sorted(c.label for c in nearby))}"
+                        f"{active_capo}); audio suggests "
+                        f"{', '.join(sorted(c.label for c in nearby))}"
                     ),
                     t=inst.t_start,
                     instruction_ids=[inst.id],
@@ -190,6 +154,35 @@ def placement_evidence(instructions: list[Instruction]) -> list[PositionEvidence
     return evidence
 
 
+def _finger_windows(
+    notes: list[NoteEvent],
+    windows: list[SetupWindow],
+    evidence: list[PositionEvidence],
+) -> FingeringResult:
+    assigned: list[AssignedNote] = []
+    dropped: list[NoteIn] = []
+    unplayable: list[NoteIn] = []
+    for index, window in enumerate(windows):
+        last = index == len(windows) - 1
+        window_notes = notes_in_window(notes, window, last=last)
+        window_evidence = [
+            item
+            for item in evidence
+            if item.end > window.start and item.start < (window.end if not last else float("inf"))
+        ]
+        result = optimize_fingering(
+            [NoteIn(n.start, n.end, n.pitch_midi, n.amplitude) for n in window_notes],
+            tuning_from_window(window),
+            window.capo,
+            evidence=window_evidence,
+        )
+        assigned.extend(result.assigned)
+        dropped.extend(result.dropped)
+        unplayable.extend(result.unplayable)
+    assigned.sort(key=lambda item: item.note.start)
+    return FingeringResult(assigned, dropped, unplayable)
+
+
 def build_tab(
     *,
     notes: list[NoteEvent],
@@ -202,13 +195,20 @@ def build_tab(
     audio_chords: list[ChordEstimate],
     speech_spans: list[tuple[float, float]],
     warnings: list[str],
+    windows: list[SetupWindow] | None = None,
 ) -> TabArrangement:
-    result = optimize_fingering(
-        [NoteIn(n.start, n.end, n.pitch_midi, n.amplitude) for n in notes],
-        tuning,
-        capo,
-        evidence=placement_evidence(instructions),
-    )
+    timeline = windows or [
+        SetupWindow(
+            start=0.0,
+            end=duration,
+            tuning_name=tuning.name,
+            tuning_open_midi=list(tuning.open_midi),
+            capo=capo,
+            tuning_status="stated",
+            capo_status="stated" if capo else "not_stated",
+        )
+    ]
+    result = _finger_windows(notes, timeline, placement_evidence(instructions))
     tab_warnings = list(warnings)
     if result.unplayable:
         tab_warnings.append(
@@ -230,6 +230,7 @@ def build_tab(
         sections=sections,
         chord_labels=[(c.start, c.end, c.label) for c in audio_chords],
         warnings=tab_warnings,
+        setup_windows=timeline,
     )
     # speech harmonics can be detected as notes, so measures overlapping speech get reviewed
     for section in arrangement.sections:

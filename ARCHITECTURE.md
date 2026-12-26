@@ -221,8 +221,10 @@ changes bump the major version with a migration function.
 
 ### 7.4 Reconciliation
 
-1. Resolve global context (tuning and capo candidates) from transcript-explicit statements, audio
-   pitch-range evidence (for example, notes below E2 imply a lowered tuning), and vision capo detections.
+1. Resolve a tuning and capo timeline from transcript-explicit statements. The last caught
+   statement stays in effect until a later statement changes it. Audio pitch-range evidence
+   (for example, notes below E2) can flag a window, and later vision capo detections can join
+   the same timeline. Audio and vision do not silently overwrite a spoken instruction.
 2. For each time window, map audio note events to all playable (string, fret) candidates with
    the music engine.
 3. Score candidates with weighted features: agreement with vision positions, agreement with

@@ -11,6 +11,7 @@ from app.schemas.analysis import (
     AnalysisResponse,
     AudioAnalysisResponse,
     InstructionListResponse,
+    SetupTimelineResponse,
     TranscriptResponse,
 )
 from app.services import analyses as analysis_service
@@ -45,6 +46,11 @@ async def get_instructions(
 @router.get("/analyses/{analysis_id}/audio", response_model=AudioAnalysisResponse)
 async def get_audio(analysis_id: UUID, db: DbSession, user: CurrentUser) -> AudioAnalysisResponse:
     return await analysis_service.get_audio(db, user, analysis_id)
+
+
+@router.get("/analyses/{analysis_id}/setup", response_model=SetupTimelineResponse)
+async def get_setup(analysis_id: UUID, db: DbSession, user: CurrentUser) -> SetupTimelineResponse:
+    return await analysis_service.get_setup(db, user, analysis_id)
 
 
 @router.get("/users/me/analyses", response_model=AnalysisListResponse)

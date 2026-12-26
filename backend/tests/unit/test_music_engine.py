@@ -314,7 +314,7 @@ class TestNotationSerialization:
         )
         restored = load_arrangement(dump_arrangement(arrangement))
         assert restored == arrangement
-        assert restored.schema_version == "0.2.0"
+        assert restored.schema_version == "0.3.0"
         assert restored.patterns[0].strokes[0].kind == "down"
 
     def test_loads_prior_minor_schema(self) -> None:
@@ -328,6 +328,19 @@ class TestNotationSerialization:
         restored = load_arrangement(payload.model_dump_json())
         assert restored.schema_version == "0.1.0"
         assert restored.chord_diagrams == []
+        assert restored.setup_windows == []
+
+    def test_loads_0_2_0_schema(self) -> None:
+        payload = TabArrangement(
+            schema_version="0.2.0",
+            tuning_name="standard",
+            tuning_open_midi=list(STANDARD.open_midi),
+            capo=2,
+            sections=[],
+        )
+        restored = load_arrangement(payload.model_dump_json())
+        assert restored.schema_version == "0.2.0"
+        assert restored.capo == 2
 
     def test_rejects_unknown_schema(self) -> None:
         payload = TabArrangement(

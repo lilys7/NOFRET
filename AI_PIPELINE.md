@@ -42,6 +42,10 @@ explicitly select them.
   stay marked as ambiguous.
 - With no stated tuning, standard tuning is used and labeled `assumed_default`. A capo is never
   inferred: without one stated, capo status is `not_stated`.
+- Tuning and capo are resolved as a timeline. Each caught statement starts a stretch, and that
+  setup is carried forward until a later statement changes it. A missed statement never invents
+  a change. The analysis page shows each stretch as `stated`, `carried`, `assumed_default`, or
+  `not_stated`.
 - Measures with low note scores, or that overlap instructor speech, are marked `needs_review`.
 
 ## 2. Hardware requirements
@@ -135,9 +139,9 @@ uv run nofret analyze /path/to/recording.mp4 --out analysis.json
 uv run nofret analyze lesson.wav --no-vision  # audio-only input
 ```
 
-`analyze` prints each pipeline's status, the resolved tuning and capo with their provenance, conflicts,
-warnings, and a plain-text tab preview. The JSON output is the full versioned intermediate
-representation (`ir_schema_version`).
+`analyze` prints each pipeline's status, the resolved tuning and capo with their provenance, the
+setup timeline, conflicts, warnings, and a plain-text tab preview. The JSON output is the full
+versioned intermediate representation (`ir_schema_version`).
 
 Only analyze media you have the rights to process, such as your own recordings or creator-authorized
 files. Keep test media outside the repository, or in `tmp/`, which is gitignored.

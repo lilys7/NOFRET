@@ -19,6 +19,7 @@ from app.media.ffmpeg import MediaError, extract_audio, probe
 from app.pipelines import reconcile
 from app.pipelines.audio.analysis import AudioResult, analyze_audio
 from app.pipelines.ir import AnalysisIR, PipelineRun
+from app.pipelines.setup import build_setup_timeline, summarize_setup
 from app.pipelines.speech.extractor import extract_with_llm
 from app.pipelines.speech.rules import extract_rule_based
 from app.pipelines.vision.pipeline import analyze_video
@@ -221,20 +222,32 @@ def _reconcile(ir: AnalysisIR, audio: AudioResult | None) -> None:
         ir.warnings.append("neither speech nor audio analysis produced results")
         return
 
-    ir.tuning, tuning, tuning_conflicts = reconcile.resolve_tuning(ir.instructions)
-    ir.capo, capo_conflicts = reconcile.resolve_capo(ir.instructions)
-    ir.conflicts.extend(tuning_conflicts + capo_conflicts)
+    duration = audio.duration if audio is not None else ir.media.duration
+    ir.setup_windows, setup_conflicts = build_setup_timeline(ir.instructions, duration)
+    ir.tuning, tuning, ir.capo = summarize_setup(ir.setup_windows, ir.instructions)
+    ir.conflicts.extend(setup_conflicts)
     if ir.tuning.status == "assumed_default":
         ir.warnings.append("no tuning was stated; standard tuning is assumed")
     if ir.capo.status == "not_stated":
         ir.warnings.append("no capo was mentioned; frets are computed without a capo")
+    if len({(w.tuning_name, w.capo) for w in ir.setup_windows}) > 1:
+        ir.warnings.append(
+            "tuning or capo changes during this recording; each stretch follows the last "
+            "caught statement"
+        )
     for name, run in ir.pipelines.items():
         if run.status not in ("succeeded", "skipped"):
             ir.warnings.append(f"{name} pipeline {run.status}: {run.error}")
 
     if audio_ok and audio is not None:
-        ir.conflicts.extend(reconcile.audio_range_conflicts(ir.notes, tuning, ir.capo.fret))
-        ir.conflicts.extend(reconcile.chord_conflicts(ir.instructions, ir.chords, ir.capo.fret))
+        ir.conflicts.extend(
+            reconcile.audio_range_conflicts_for_timeline(ir.notes, ir.setup_windows)
+        )
+        ir.conflicts.extend(
+            reconcile.chord_conflicts(
+                ir.instructions, ir.chords, ir.capo.fret, windows=ir.setup_windows
+            )
+        )
         spans = [(s.start, s.end) for s in ir.transcript.segments] if ir.transcript else []
         ir.arrangement = reconcile.build_tab(
             notes=ir.notes,
@@ -247,6 +260,7 @@ def _reconcile(ir: AnalysisIR, audio: AudioResult | None) -> None:
             audio_chords=ir.chords,
             speech_spans=spans,
             warnings=["confidence values are uncalibrated model scores"],
+            windows=ir.setup_windows,
         )
     else:
         ir.warnings.append("no tab generated: audio analysis did not succeed")
