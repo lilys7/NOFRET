@@ -14,7 +14,7 @@ explicitly select them.
 | Note detection | Spotify Basic Pitch, bundled ONNX model via onnxruntime | none | `app/ai/providers/basic_pitch_notes.py` |
 | Tempo, beats, chords, onsets, patterns | librosa plus repeated pitch n-grams | none | `app/pipelines/audio/` |
 | Vision detection | local ONNX YOLO weights you supply (`VISION_MODEL_PATH`) | none by default | `app/ai/providers/onnx_yolo_detector.py` |
-| Music engine | NOFRET Python code (tuning, capo, fret mapping, chords, fingering, tab) | none | `app/music/` |
+| Music engine | NOFRET Python code (tuning, capo, fret mapping, chords, diagrams, fingering, tab) | none | `app/music/` |
 
 ### Provider architecture
 

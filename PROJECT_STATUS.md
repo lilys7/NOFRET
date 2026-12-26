@@ -1,9 +1,9 @@
 # NOFRET Project Status
 
 Last updated: 2026-12-25
-Current phase: **Phase 5 done pending review. Authorized uploads now store notes, tempo, onsets, chords, and repeated patterns.**
+Current phase: **Phase 6 done pending review. The music engine can map notes to frets, build chord diagrams, and serialize tab notation.**
 
-Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype. Phases 1–2 added the web/API foundation and accounts. Phase 3 adds YouTube discovery, metadata storage, embeds, and rights-attested uploads. Phase 4 persists timestamped transcripts and grounded instructions from authorized uploads. Phase 5 persists audio analysis from those same uploads.
+Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype. Phases 1–2 added the web/API foundation and accounts. Phase 3 adds YouTube discovery, metadata storage, embeds, and rights-attested uploads. Phase 4 persists timestamped transcripts and grounded instructions from authorized uploads. Phase 5 persists audio analysis from those same uploads. Phase 6 finishes the deterministic music engine used to turn notes into frets.
 
 ## Phase tracker
 
@@ -15,7 +15,7 @@ Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype
 | 3 | Song search and tutorial discovery | done: youtube search, metadata storage, embeds, authorized uploads |
 | 4 | Speech transcription and instruction extraction | done: ffmpeg preprocess, local timestamped transcription, grounded extraction, persistence |
 | 5 | Audio analysis and note transcription | done: chunked basic pitch, librosa onsets/tempo/chords, pattern detection, first onset metrics, web persistence |
-| 6 | Guitar music engine | mostly done: tunings, capo, mapping, chords, fingering dp, tab model (unit-tested) |
+| 6 | Guitar music engine | done: tunings, capo, mapping, chords, fingering dp, diagrams, patterns, beats, json serialization |
 | 7 | Computer vision analysis | interface + local onnx detector only; no weights, no geometry, not evaluated |
 | 8 | Multimodal reconciliation | initial: tuning/capo/chord conflicts, placement evidence, review flags |
 | 9 | Tab generation and rendering | not started |
@@ -24,6 +24,20 @@ Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype
 | 12 | Testing, optimization, security | not started |
 | 13 | Production deployment | not started |
 | 14 | Scalability and mobile architecture | not started |
+
+## Phase 6 guitar music engine (2026-12-25)
+
+**Verified (actually run):**
+- 163 unit tests pass. Music-engine tests cover pitch, tunings, capo mapping, chords, fingering,
+  chord diagrams, strum/pick patterns, beat grouping, and json round-trips, including loading
+  the prior `0.1.0` tab schema.
+- The engine stays deterministic: same notes and tuning produce the same frets. Capo offsets
+  are applied in one place, and tab frets stay relative to the capo.
+- Suggested C diagrams in standard tuning include the open `x32010` shape, ranked with C in
+  the bass. ruff and mypy are clean.
+- The web analysis still stops at notes and chords. Turning an analysis into a saved, visible
+  tab is later work. The known tuning/capo resolver bug is still open and should be fixed
+  before tabs are treated as the instructor's arrangement.
 
 ## Phase 5 audio analysis and note transcription (2026-12-25)
 
@@ -229,5 +243,6 @@ and nothing conflicts with the target architecture.
 
 ## Next recommended action
 
-1. Review Phase 5, then commit when ready.
-2. Then begin **Phase 6: Guitar music engine** if the remaining engine gaps should be closed next.
+1. Review Phase 6, then commit when ready.
+2. Fix the tuning/capo resolver before tabs are shown as the real arrangement.
+3. Then begin **Phase 7: Computer vision analysis**, or Phase 8 if reconciliation should come first.
