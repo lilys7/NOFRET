@@ -1,9 +1,9 @@
 # NOFRET Project Status
 
 Last updated: 2026-12-25
-Current phase: **Phase 4 done pending review. Authorized uploads can be transcribed, and grounded instructions are stored.**
+Current phase: **Phase 5 done pending review. Authorized uploads now store notes, tempo, onsets, chords, and repeated patterns.**
 
-Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype. Phases 1–2 added the web/API foundation and accounts. Phase 3 adds YouTube discovery, metadata storage, embeds, and rights-attested uploads. Phase 4 persists timestamped transcripts and grounded instructions from authorized uploads.
+Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype. Phases 1–2 added the web/API foundation and accounts. Phase 3 adds YouTube discovery, metadata storage, embeds, and rights-attested uploads. Phase 4 persists timestamped transcripts and grounded instructions from authorized uploads. Phase 5 persists audio analysis from those same uploads.
 
 ## Phase tracker
 
@@ -14,7 +14,7 @@ Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype
 | 2 | Database, authentication, user management | done: register, login, sessions, library ownership |
 | 3 | Song search and tutorial discovery | done: youtube search, metadata storage, embeds, authorized uploads |
 | 4 | Speech transcription and instruction extraction | done: ffmpeg preprocess, local timestamped transcription, grounded extraction, persistence |
-| 5 | Audio analysis and note transcription | partial: basic pitch + librosa work; no benchmark, no source separation, no pattern detection |
+| 5 | Audio analysis and note transcription | done: chunked basic pitch, librosa onsets/tempo/chords, pattern detection, first onset metrics, web persistence |
 | 6 | Guitar music engine | mostly done: tunings, capo, mapping, chords, fingering dp, tab model (unit-tested) |
 | 7 | Computer vision analysis | interface + local onnx detector only; no weights, no geometry, not evaluated |
 | 8 | Multimodal reconciliation | initial: tuning/capo/chord conflicts, placement evidence, review flags |
@@ -24,6 +24,22 @@ Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype
 | 12 | Testing, optimization, security | not started |
 | 13 | Production deployment | not started |
 | 14 | Scalability and mobile architecture | not started |
+
+## Phase 5 audio analysis and note transcription (2026-12-25)
+
+**Verified (actually run):**
+- 151 unit tests pass, including chunk merge, repeated-pattern, and onset/pitch metric tests.
+  18 integration tests pass against local postgres, redis, and minio.
+- A signed-in user uploaded an 8.5s lesson wav. The worker extracted 16 kHz speech audio and
+  22050 Hz analysis audio, transcribed speech, then ran Basic Pitch and librosa. The analysis
+  stored 20 notes, 3 chord estimates, 33 onsets, and a tempo of about 86 bpm. Audio pipeline
+  status was `succeeded`. The analysis page shows the detected notes and chords.
+- Another user asking for `/analyses/{id}/audio` gets 404. ruff, mypy, web lint, typecheck, and
+  `next build` are clean. Apply `0005_audio` after pulling this phase:
+  `docker compose exec api uv run alembic upgrade head`.
+- Known limits remain: Basic Pitch can hear speech as notes, chords are major/minor only, scores
+  are uncalibrated, and source separation is not implemented. First metrics live in
+  `backend/eval/note_metrics.py` and are not an accuracy claim.
 
 ## Phase 4 speech transcription and instruction extraction (2026-12-25)
 
@@ -213,5 +229,5 @@ and nothing conflicts with the target architecture.
 
 ## Next recommended action
 
-1. Review Phase 4, then commit when ready.
-2. Then begin **Phase 5: Audio analysis and note transcription**.
+1. Review Phase 5, then commit when ready.
+2. Then begin **Phase 6: Guitar music engine** if the remaining engine gaps should be closed next.

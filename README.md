@@ -3,8 +3,8 @@
 AI-assisted guitar tutorial transcription: turn an instructor's actual arrangement into
 structured, editable tablature.
 
-Status: Phase 4 speech transcription and instruction extraction for authorized uploads, on top
-of search, accounts, and the Phase 1 foundation. See [PROJECT_STATUS.md](PROJECT_STATUS.md).
+Status: Phase 5 audio analysis and note transcription for authorized uploads, on top of
+speech analysis, search, accounts, and the Phase 1 foundation. See [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ```bash
 cp .env.example .env

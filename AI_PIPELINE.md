@@ -12,7 +12,7 @@ explicitly select them.
 | Instruction extraction | Ollama, schema-constrained JSON, validated with Pydantic | OpenAI structured outputs | `app/ai/providers/ollama_llm.py`, `app/pipelines/speech/` |
 | Tuning/capo rules | deterministic regex extraction (always runs, no model) | none | `app/pipelines/speech/rules.py` |
 | Note detection | Spotify Basic Pitch, bundled ONNX model via onnxruntime | none | `app/ai/providers/basic_pitch_notes.py` |
-| Tempo, beats, chords | librosa (beat tracking, chroma template matching) | none | `app/pipelines/audio/analysis.py` |
+| Tempo, beats, chords, onsets, patterns | librosa plus repeated pitch n-grams | none | `app/pipelines/audio/` |
 | Vision detection | local ONNX YOLO weights you supply (`VISION_MODEL_PATH`) | none by default | `app/ai/providers/onnx_yolo_detector.py` |
 | Music engine | NOFRET Python code (tuning, capo, fret mapping, chords, fingering, tab) | none | `app/music/` |
 
@@ -118,6 +118,9 @@ All settings are environment variables (see `.env.example`). The defaults are lo
 | `OLLAMA_NUM_PREDICT` | `2048` | output token cap; hitting it fails that transcript chunk |
 | `LLM_CHUNK_MAX_CHARS` | `2500` | transcript characters sent in one LLM call |
 | `LLM_PREFILTER` | `true` | send only musically relevant segments to the LLM |
+| `AUDIO_SAMPLE_RATE` | `22050` | wav sample rate for note transcription |
+| `AUDIO_CHUNK_SECONDS` | `20` | basic pitch chunk length for long recordings |
+| `AUDIO_CHUNK_OVERLAP_SECONDS` | `0.5` | overlap used to stitch chunked notes |
 | `VISION_PROVIDER` | `onnx_yolo` | or `none` |
 | `VISION_MODEL_PATH` | unset | local `.onnx` file; without it, vision is reported `unavailable` |
 | `VISION_CLASS_NAMES` | `dot,finger,fret,fretboard` | must match the model's class order |
@@ -175,6 +178,8 @@ so no media is committed. Override models with `NOFRET_TEST_WHISPER_MODEL` and
   need verification. The Roboflow hosted API is not used by default because it's a metered service.
 - **Chord estimation** uses major/minor triad templates only.
 - **Time signature** is assumed to be 4/4, and measures come from librosa beat tracking.
-- **Confidence values** are raw model scores and are uncalibrated. No benchmark exists yet, so
-  no accuracy claims are made.
-- Repeated-pattern detection and technique detection (hammer-ons, slides, and so on) are not implemented.
+- **Confidence values** are raw model scores and are uncalibrated. First onset/pitch metrics
+  live in `backend/eval/note_metrics.py`. They are not an accuracy claim, and no licensed
+  benchmark audio is committed.
+- Repeated pitch patterns are detected from the main note line. Technique detection
+  (hammer-ons, slides, and so on) is not implemented. Source separation is not implemented.
