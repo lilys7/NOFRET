@@ -1,4 +1,4 @@
-"""celery application. phase 1 only registers a ping task."""
+"""celery application for ping and speech analysis tasks."""
 
 from celery import Celery
 
@@ -19,4 +19,5 @@ celery_app.conf.update(
     task_track_started=True,
     broker_connection_retry_on_startup=True,
     task_default_queue="default",
+    task_routes={"nofret.run_speech_analysis": {"queue": "cpu"}},
 )

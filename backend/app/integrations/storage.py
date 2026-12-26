@@ -65,6 +65,19 @@ def download_object(storage_key: str, destination: str, settings: Settings | Non
     client.download_file(cfg.s3_bucket_media, storage_key, destination)
 
 
+def upload_file(
+    storage_key: str, source: str, content_type: str, settings: Settings | None = None
+) -> None:
+    cfg = settings or get_settings()
+    client = _client(cfg, public=False)
+    client.upload_file(
+        source,
+        cfg.s3_bucket_media,
+        storage_key,
+        ExtraArgs={"ContentType": content_type},
+    )
+
+
 def object_exists(storage_key: str, settings: Settings | None = None) -> bool:
     cfg = settings or get_settings()
     client = _client(cfg, public=False)
