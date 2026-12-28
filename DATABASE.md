@@ -1,6 +1,6 @@
 # NOFRET database
 
-Phase 5 adds audio note events, chord estimates, tempo, onsets, and repeated patterns.
+Phase 7 adds vision observations for sampled frames. Phase 5 adds audio note events, chord estimates, tempo, onsets, and repeated patterns.
 Media files stay in object storage, never in Postgres. YouTube audio and video are never downloaded.
 
 ## Conventions
@@ -145,7 +145,7 @@ Only YouTube metadata is stored. Playback uses the official embed URL.
 | error | text | |
 | notes | jsonb | |
 
-Phase 5 runs preprocess, speech, and audio. Vision is stored as skipped until a later phase.
+Phase 7 runs preprocess, speech, audio, and vision. Audio-only uploads skip vision. A missing detector marks vision `unavailable` and does not fail the analysis.
 
 ### `analysis_jobs`
 
@@ -201,6 +201,16 @@ Phase 5 runs preprocess, speech, and audio. Vision is stored as skipped until a 
 | label | varchar(16) | major or minor label |
 | score | float | template similarity, uncalibrated |
 
+### `vision_observations`
+
+| column | type | notes |
+|---|---|---|
+| id | uuid | primary key |
+| analysis_id | uuid | references `analyses.id`, cascade delete |
+| frame_index / frame_time | integer / float | sampled frame order and timestamp |
+| payload | jsonb | raw detections plus geometry, finger maps, capo investigation, tracks |
+| suitable_for_tab | boolean | always false in phase 7 |
+
 ## Migrations
 
 ```bash
@@ -213,9 +223,10 @@ uv run alembic downgrade 0001_initial
 `0003_discovery` creates artists, songs, tutorials, and media_assets. `0004_speech` creates
 analyses, pipeline_runs, analysis_jobs, transcript_segments, and musical_observations.
 `0005_audio` adds audio summary fields on analyses plus `audio_note_events` and `chord_events`.
+`0006_vision` creates `vision_observations`.
 Each revision can be reversed with `downgrade`.
 
 ## Planned tables
 
-vision_observations, tuning_configurations, tab_arrangements,
+tuning_configurations, tab_arrangements,
 tab_sections, tab_measures, user_corrections, processing_logs, usage_records.

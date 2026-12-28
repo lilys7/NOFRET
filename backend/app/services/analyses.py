@@ -1,4 +1,4 @@
-"""create and read speech and audio analyses for owned uploads."""
+"""create and read speech, audio, and vision analyses for owned uploads."""
 
 from datetime import timedelta
 from uuid import UUID, uuid4
@@ -20,6 +20,7 @@ from app.models import (
     MusicalObservation,
     PipelineRun,
     User,
+    VisionObservation,
 )
 from app.music.pitch import midi_to_name
 from app.pipelines.ir import IR_SCHEMA_VERSION, Instruction
@@ -39,6 +40,8 @@ from app.schemas.analysis import (
     TranscriptResponse,
     TranscriptSegmentResponse,
     TranscriptWordResponse,
+    VisionAnalysisResponse,
+    VisionFrameResponse,
 )
 
 ACTIVE_STATUSES = {"pending", "queued", "preprocessing", "analyzing"}
@@ -176,8 +179,8 @@ async def create_analysis(
             PipelineRun(
                 analysis_id=analysis.id,
                 name=name,
-                status="skipped" if name == "vision" else "pending",
-                notes=["vision analysis starts in a later phase"] if name == "vision" else [],
+                status="pending",
+                notes=[],
                 attempt=1,
             )
         )
@@ -392,4 +395,30 @@ async def get_audio(db: AsyncSession, owner: User, analysis_id: UUID) -> AudioAn
             for item in chords.scalars()
         ],
         patterns=patterns,
+    )
+
+
+async def get_vision(db: AsyncSession, owner: User, analysis_id: UUID) -> VisionAnalysisResponse:
+    analysis = await _load_analysis(db, owner, analysis_id)
+    result = await db.execute(
+        select(VisionObservation)
+        .where(VisionObservation.analysis_id == analysis.id)
+        .order_by(VisionObservation.frame_index)
+    )
+    frames = list(result.scalars())
+    vision_run = next((run for run in analysis.pipeline_runs if run.name == "vision"), None)
+    return VisionAnalysisResponse(
+        analysis_id=analysis.id,
+        vision_provider=vision_run.provider if vision_run else None,
+        vision_model=vision_run.model if vision_run else None,
+        suitable_for_tab=False,
+        frames=[
+            VisionFrameResponse(
+                frame_index=item.frame_index,
+                frame_time=item.frame_time,
+                suitable_for_tab=False,
+                payload=dict(item.payload or {}),
+            )
+            for item in frames
+        ],
     )

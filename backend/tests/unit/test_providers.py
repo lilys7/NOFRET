@@ -45,6 +45,15 @@ class TestRegistry:
             registry.get_detector(make_settings())
         assert registry.get_detector(make_settings(vision_provider="none")) is None
 
+    def test_missing_local_model_does_not_select_roboflow(self) -> None:
+        settings = make_settings(roboflow_api_key="rf-test")
+        with pytest.raises(ProviderUnavailableError, match="VISION_MODEL_PATH"):
+            registry.get_detector(settings)
+
+    def test_roboflow_without_key_is_unavailable(self) -> None:
+        with pytest.raises(ProviderUnavailableError, match="ROBOFLOW_API_KEY"):
+            registry.get_detector(make_settings(vision_provider="roboflow"))
+
     def test_whisper_missing_model_offline(self, tmp_path: Path) -> None:
         t = FasterWhisperTranscriber("tiny.en", download_root=tmp_path, allow_download=False)
         with pytest.raises(ProviderUnavailableError, match="nofret models pull"):

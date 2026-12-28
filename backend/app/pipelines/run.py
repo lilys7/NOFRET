@@ -157,14 +157,21 @@ def _run_vision(ir: AnalysisIR, media: Path, providers: Providers, settings: Set
             run.notes.append("vision disabled (VISION_PROVIDER=none)")
             return
         run.provider, run.model = detector.name, detector.model
+        class_names = [n.strip() for n in settings.vision_class_names.split(",") if n.strip()]
         ir.vision_frames = analyze_video(
             media,
             detector,
             interval_seconds=settings.vision_frame_interval_seconds,
             max_frames=settings.vision_max_frames_per_analysis,
+            class_names=class_names,
         )
         run.status = "succeeded"
-        run.notes.append("raw detections only; fretboard geometry not implemented yet")
+        run.notes.append(
+            f"{len(ir.vision_frames)} frames; geometry and finger maps stay uncertain; "
+            "not used for tab"
+        )
+        if any(not frame.capo.available for frame in ir.vision_frames):
+            run.notes.append("capo class is unavailable; capo was not inferred from vision")
     except Exception as exc:
         _fail(run, exc)
     finally:

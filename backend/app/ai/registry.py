@@ -57,9 +57,23 @@ def get_note_transcriber(settings: Settings) -> NoteTranscriber:
 
 
 def get_detector(settings: Settings) -> ObjectDetector | None:
-    """returns None when vision is disabled; raises if enabled but no local model is present."""
+    """returns None when vision is disabled; raises if the selected provider cannot run.
+
+    a missing local onnx file never selects the hosted roboflow provider.
+    """
     if settings.vision_provider == "none":
         return None
+    if settings.vision_provider == "roboflow":
+        from app.ai.providers.roboflow_detector import RoboflowDetector
+
+        key = settings.roboflow_api_key.get_secret_value() if settings.roboflow_api_key else None
+        return RoboflowDetector(
+            key,
+            settings.roboflow_model_id,
+            api_url=settings.roboflow_api_url,
+            conf_threshold=settings.vision_confidence_threshold,
+            timeout_seconds=settings.roboflow_timeout_seconds,
+        )
     from app.ai.providers.onnx_yolo_detector import OnnxYoloDetector
 
     names = [n.strip() for n in settings.vision_class_names.split(",") if n.strip()]

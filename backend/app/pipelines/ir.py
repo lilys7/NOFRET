@@ -11,7 +11,7 @@ from app.ai.interfaces import Detection, NoteEvent, Transcript
 from app.media.ffmpeg import MediaInfo
 from app.music.tab import TabArrangement
 
-IR_SCHEMA_VERSION = "0.2.0"
+IR_SCHEMA_VERSION = "0.3.0"
 
 SourceType = Literal[
     "transcript_explicit",
@@ -85,10 +85,84 @@ class ChordEstimate(BaseModel):
     source: SourceType = "audio_detected"
 
 
+class FretLandmark(BaseModel):
+    index: int
+    center: tuple[float, float]
+    bbox: tuple[float, float, float, float]
+    confidence: float
+
+
+class StringLane(BaseModel):
+    lane: int
+    start: tuple[float, float]
+    end: tuple[float, float]
+    # 1 = highest string, 6 = lowest; left unset while camera orientation is unknown
+    string_number: int | None = None
+    uncertain: bool = True
+
+
+class FretboardGeometry(BaseModel):
+    status: Literal[
+        "ok",
+        "estimated_from_frets",
+        "missing_fretboard",
+        "too_few_landmarks",
+    ]
+    fretboard_bbox: tuple[float, float, float, float] | None = None
+    fretboard_confidence: float | None = None
+    neck_axis: tuple[float, float] | None = None
+    cross_axis: tuple[float, float] | None = None
+    origin: tuple[float, float] | None = None
+    neck_range: tuple[float, float] | None = None
+    cross_range: tuple[float, float] | None = None
+    frets: list[FretLandmark] = Field(default_factory=list)
+    dots: list[dict[str, object]] = Field(default_factory=list)
+    strings: list[StringLane] = Field(default_factory=list)
+    geometry_confidence: float = 0.0
+    notes: list[str] = Field(default_factory=list)
+
+
+class FingerObservation(BaseModel):
+    bbox: tuple[float, float, float, float]
+    confidence: float
+    status: Literal["mapped", "uncertain", "off_fretboard"]
+    contact: Literal["unknown"] = "unknown"
+    track_id: int | None = None
+    lane: int | None = None
+    string_number: int | None = None
+    visible_fret_index: int | None = None
+    absolute_fret: int | None = None
+    notes: list[str] = Field(default_factory=list)
+
+
+class CapoObservation(BaseModel):
+    available: bool = False
+    detected: bool = False
+    fret: int | None = None
+    confidence: float | None = None
+    bbox: tuple[float, float, float, float] | None = None
+    reason: str = (
+        "detector classes are dot,finger,fret,fretboard; no capo class is available, "
+        "so capo is not inferred from frets or dots"
+    )
+
+
+class TrackObservation(BaseModel):
+    track_id: int
+    class_name: str
+    bbox: tuple[float, float, float, float]
+    confidence: float
+
+
 class VisionFrame(BaseModel):
     t: float
     detections: list[Detection]
-    # raw detections only; no fretboard geometry yet, so never used for tab generation
+    geometry: FretboardGeometry | None = None
+    fingers: list[FingerObservation] = Field(default_factory=list)
+    capo: CapoObservation = Field(default_factory=CapoObservation)
+    tracks: list[TrackObservation] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+    # vision stays independent evidence until it is evaluated for tab generation
     suitable_for_tab: bool = False
 
 

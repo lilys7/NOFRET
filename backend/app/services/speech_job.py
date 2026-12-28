@@ -1,4 +1,4 @@
-"""run speech transcription, instruction extraction, and audio analysis."""
+"""run speech transcription, instruction extraction, audio analysis, and optional vision."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.ai import registry
 from app.ai.errors import ProviderError, ProviderUnavailableError
-from app.ai.interfaces import JsonLLM, NoteTranscriber, SpeechTranscriber
+from app.ai.interfaces import JsonLLM, NoteTranscriber, ObjectDetector, SpeechTranscriber
 from app.core.config import Settings, get_settings
 from app.db.base import utcnow
 from app.db.sync_session import sync_session
@@ -29,11 +29,13 @@ from app.models import (
     MusicalObservation,
     PipelineRun,
     TranscriptSegment,
+    VisionObservation,
 )
 from app.pipelines.audio.analysis import analyze_audio
 from app.pipelines.ir import IR_SCHEMA_VERSION
 from app.pipelines.speech.extractor import extract_with_llm
 from app.pipelines.speech.rules import extract_rule_based
+from app.pipelines.vision.pipeline import analyze_video
 
 logger = logging.getLogger(__name__)
 
@@ -286,6 +288,73 @@ def _run_audio(
         return False
 
 
+def _run_vision(
+    session: Session,
+    analysis: Analysis,
+    media_path: Path,
+    has_video: bool,
+    cfg: Settings,
+    make_detector: Callable[[Settings], ObjectDetector | None],
+    warnings: list[str],
+) -> None:
+    vision = _pipeline(analysis, "vision")
+    if not has_video:
+        vision.status = "skipped"
+        vision.notes = ["media has no video stream"]
+        return
+    vision.status = "running"
+    session.flush()
+    started = time.monotonic()
+    try:
+        detector = make_detector(cfg)
+        if detector is None:
+            vision.status = "skipped"
+            vision.notes = ["vision disabled (VISION_PROVIDER=none)"]
+            vision.duration_seconds = round(time.monotonic() - started, 2)
+            return
+        vision.provider = detector.name
+        vision.model = detector.model
+        class_names = [n.strip() for n in cfg.vision_class_names.split(",") if n.strip()]
+        frames = analyze_video(
+            media_path,
+            detector,
+            interval_seconds=cfg.vision_frame_interval_seconds,
+            max_frames=cfg.vision_max_frames_per_analysis,
+            class_names=class_names,
+        )
+        for index, frame in enumerate(frames):
+            session.add(
+                VisionObservation(
+                    analysis_id=analysis.id,
+                    frame_index=index,
+                    frame_time=frame.t,
+                    payload=frame.model_dump(),
+                    suitable_for_tab=False,
+                    model_name=detector.name,
+                    model_version=detector.model,
+                    ir_schema_version=IR_SCHEMA_VERSION,
+                )
+            )
+        vision.notes = [
+            f"{len(frames)} frames",
+            "geometry and finger maps stay uncertain",
+            "vision observations are not used to generate tab",
+        ]
+        if any(not frame.capo.available for frame in frames):
+            vision.notes.append("capo class is unavailable; capo was not inferred from vision")
+        vision.status = "succeeded"
+        vision.duration_seconds = round(time.monotonic() - started, 2)
+        warnings.append(
+            "vision observations are stored for review only and are not used to generate tab"
+        )
+    except Exception as exc:
+        message = _record_pipeline_error(vision, exc)
+        vision.duration_seconds = round(time.monotonic() - started, 2)
+        warnings.append(f"vision pipeline {vision.status}: {message}")
+        if not isinstance(exc, (ProviderError, MediaError)):
+            logger.exception("vision analysis %s crashed", analysis.id)
+
+
 def run_speech_analysis(
     analysis_id: UUID,
     *,
@@ -293,11 +362,13 @@ def run_speech_analysis(
     transcriber_factory: Callable[[Settings], SpeechTranscriber] | None = None,
     llm_factory: Callable[[Settings], JsonLLM | None] | None = None,
     notes_factory: Callable[[Settings], NoteTranscriber] | None = None,
+    detector_factory: Callable[[Settings], ObjectDetector | None] | None = None,
 ) -> None:
     cfg = settings or get_settings()
     make_transcriber = transcriber_factory or registry.get_transcriber
     make_llm = llm_factory or registry.get_llm
     make_notes = notes_factory or registry.get_note_transcriber
+    make_detector = detector_factory or registry.get_detector
 
     with sync_session() as session:
         locked = session.execute(
@@ -379,6 +450,15 @@ def run_speech_analysis(
                     rejected,
                 )
                 audio_ok = _run_audio(session, analysis, audio_wav, cfg, make_notes, warnings)
+                _run_vision(
+                    session,
+                    analysis,
+                    media_path,
+                    info.has_video,
+                    cfg,
+                    make_detector,
+                    warnings,
+                )
                 analysis.warnings = warnings
                 analysis.rejected_extractions = rejected
                 analysis.finished_at = utcnow()

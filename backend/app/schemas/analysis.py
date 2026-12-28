@@ -145,3 +145,18 @@ class AudioAnalysisResponse(BaseModel):
     notes: list[NoteEventResponse]
     chords: list[ChordEventResponse]
     patterns: list[RepeatedPatternResponse]
+
+
+class VisionFrameResponse(BaseModel):
+    frame_index: int
+    frame_time: float
+    suitable_for_tab: bool
+    payload: dict[str, Any]
+
+
+class VisionAnalysisResponse(BaseModel):
+    analysis_id: UUID
+    vision_provider: str | None
+    vision_model: str | None
+    suitable_for_tab: bool
+    frames: list[VisionFrameResponse]
