@@ -180,3 +180,29 @@ export type AudioAnalysis = {
     occurrences: number;
   }>;
 };
+
+export type VisionAnalysis = {
+  analysis_id: string;
+  vision_provider: string | null;
+  vision_model: string | null;
+  suitable_for_tab: boolean;
+  frames: Array<{
+    frame_index: number;
+    frame_time: number;
+    suitable_for_tab: boolean;
+    payload: {
+      t?: number;
+      detections?: Array<{ class_name: string; confidence: number }>;
+      geometry?: { status?: string; geometry_confidence?: number; notes?: string[] } | null;
+      fingers?: Array<{
+        status: string;
+        lane: number | null;
+        string_number: number | null;
+        visible_fret_index: number | null;
+        contact: string;
+      }>;
+      capo?: { available: boolean; detected: boolean; reason: string };
+      suitable_for_tab?: boolean;
+    };
+  }>;
+};

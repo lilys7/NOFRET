@@ -13,7 +13,7 @@ explicitly select them.
 | Tuning/capo rules | deterministic regex extraction (always runs, no model) | none | `app/pipelines/speech/rules.py` |
 | Note detection | Spotify Basic Pitch, bundled ONNX model via onnxruntime | none | `app/ai/providers/basic_pitch_notes.py` |
 | Tempo, beats, chords, onsets, patterns | librosa plus repeated pitch n-grams | none | `app/pipelines/audio/` |
-| Vision detection | local ONNX YOLO weights you supply (`VISION_MODEL_PATH`) | none by default | `app/ai/providers/onnx_yolo_detector.py` |
+| Vision detection | local ONNX YOLO weights you supply (`VISION_MODEL_PATH`) | Roboflow hosted inference, only if `VISION_PROVIDER=roboflow` | `app/ai/providers/onnx_yolo_detector.py`, `app/pipelines/vision/` |
 | Music engine | NOFRET Python code (tuning, capo, fret mapping, chords, diagrams, fingering, tab) | none | `app/music/` |
 
 ### Provider architecture
@@ -125,9 +125,11 @@ All settings are environment variables (see `.env.example`). The defaults are lo
 | `AUDIO_SAMPLE_RATE` | `22050` | wav sample rate for note transcription |
 | `AUDIO_CHUNK_SECONDS` | `20` | basic pitch chunk length for long recordings |
 | `AUDIO_CHUNK_OVERLAP_SECONDS` | `0.5` | overlap used to stitch chunked notes |
-| `VISION_PROVIDER` | `onnx_yolo` | or `none` |
+| `VISION_PROVIDER` | `onnx_yolo` | `none`, or `roboflow` (hosted, explicit only) |
 | `VISION_MODEL_PATH` | unset | local `.onnx` file; without it, vision is reported `unavailable` |
 | `VISION_CLASS_NAMES` | `dot,finger,fret,fretboard` | must match the model's class order |
+| `ROBOFLOW_API_KEY` | unset | only read when `VISION_PROVIDER=roboflow` |
+| `ROBOFLOW_MODEL_ID` | `guitar_detection-cnyil/3` | hosted model id |
 | `OPENAI_API_KEY` | unset | only read when a provider is set to `openai` |
 
 ## 5. Running
@@ -175,11 +177,21 @@ so no media is committed. Override models with `NOFRET_TEST_WHISPER_MODEL` and
 - **Compact output.** The model is asked for one object shape per instruction type, with only
   the keys that type uses. List and string lengths are bounded, and each chunk returns at most
   12 items, so the decoder cannot loop until the token cap.
-- **Vision is a raw-detection stub.** Frames are sampled and run through a local detector if
-  you provide weights. Fretboard geometry and finger-to-string/fret mapping don't exist yet, so
-  vision never contributes to the tab. Getting local weights for the Roboflow
-  `guitar_detection-cnyil/3` model, and its licensing (YOLO weights are often AGPL-3.0), still
-  need verification. The Roboflow hosted API is not used by default because it's a metered service.
+- **Vision stays independent evidence.** Frames are sampled and run through the selected
+  detector. Geometry estimates fret order and six uncertain string lanes. Finger boxes are
+  mapped to a lane and a visible fret space when the landmarks are usable. String numbers,
+  absolute frets, and pressing versus hovering stay unset. `suitable_for_tab` is always false,
+  so vision never generates tab.
+- **The candidate Roboflow model has no capo class.** Classes are `dot`, `finger`, `fret`,
+  and `fretboard`. A visible capo is not turned into a capo observation. Dataset license
+  CC BY 4.0 covers the images, not automatically the trained weights. Version 3 lists
+  YOLOv11 / YOLOv5 exports, which are typically AGPL-3.0 unless a separate commercial license
+  applies. NOFRET does not bundle those weights. Hosted inference is metered and runs only
+  when `VISION_PROVIDER=roboflow`. A missing local model never falls back to Roboflow.
+- **Unseen tutorial frames were weaker than a studio guitar photo.** On eight frames from an
+  authorized lesson, the hosted model returned fret boxes on most frames and returned no
+  fretboard, finger, dot, or capo boxes. A public Universe sample did return fretboard, frets,
+  and fingers. Those counts are measurements, not an accuracy claim.
 - **Chord estimation** uses major/minor triad templates only.
 - **Time signature** is assumed to be 4/4, and measures come from librosa beat tracking.
 - **Confidence values** are raw model scores and are uncalibrated. First onset/pitch metrics

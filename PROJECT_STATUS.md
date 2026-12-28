@@ -1,7 +1,7 @@
 # NOFRET Project Status
 
 Last updated: 2026-12-25
-Current phase: **Phase 6 done, with the tuning/capo timeline fix in place. Tabs still need a later rendering phase.**
+Current phase: **Phase 7 vision observations are in place. Tabs still need a later rendering phase, and vision is not used to generate them.**
 
 Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype. Phases 1–2 added the web/API foundation and accounts. Phase 3 adds YouTube discovery, metadata storage, embeds, and rights-attested uploads. Phase 4 persists timestamped transcripts and grounded instructions from authorized uploads. Phase 5 persists audio analysis from those same uploads. Phase 6 finishes the deterministic music engine used to turn notes into frets.
 
@@ -16,7 +16,7 @@ Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype
 | 4 | Speech transcription and instruction extraction | done: ffmpeg preprocess, local timestamped transcription, grounded extraction, persistence |
 | 5 | Audio analysis and note transcription | done: chunked basic pitch, librosa onsets/tempo/chords, pattern detection, first onset metrics, web persistence |
 | 6 | Guitar music engine | done: tunings, capo, mapping, chords, fingering dp, diagrams, patterns, beats, json serialization |
-| 7 | Computer vision analysis | interface + local onnx detector only; no weights, no geometry, not evaluated |
+| 7 | Computer vision analysis | done: model evaluation, geometry, uncertain finger maps, tracking, persistence; not used for tab |
 | 8 | Multimodal reconciliation | initial: carry-forward tuning/capo timeline, chord conflicts, placement evidence, review flags |
 | 9 | Tab generation and rendering | not started |
 | 10 | Video synchronization and tab editing | not started |
@@ -24,6 +24,31 @@ Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype
 | 12 | Testing, optimization, security | not started |
 | 13 | Production deployment | not started |
 | 14 | Scalability and mobile architecture | not started |
+
+## Phase 7 computer vision (2026-12-25)
+
+**Verified (actually run):**
+- Roboflow `guitar_detection-cnyil/3` is available. The version API reports mAP@50 78.19,
+  precision 89.18, recall 72.77. Classes are `dot`, `finger`, `fret`, `fretboard`. There is no
+  capo class. Source project counts: 63 images, boxes `fret` 1378, `dot` 370, `finger` 242,
+  `fretboard` 50. Version 3 lists 151 images, split 132/13/6, and exports `yolov11` and
+  `yolov5pytorch`.
+- Dataset license CC BY 4.0 does not by itself license the trained weights. Version 3 is a
+  YOLO-family export and is treated as AGPL-3.0 unless a separate commercial license applies.
+  Weights are not bundled. Default vision stays local ONNX with a user-supplied path.
+- Hosted inference was used only for evaluation. On 12 frames, mean latency was 1038 ms,
+  including a 9047 ms first call. Later calls were about 160–680 ms. Three blank generated
+  frames returned no boxes. A public Universe guitar photo returned 1 fretboard, 17 frets, and
+  4 fingers. Eight frames from the authorized tutorial returned frets on 7 frames and returned
+  no fretboard, finger, dot, or capo boxes. A capo was visible in several of those frames and
+  was not detected. These counts are not an accuracy claim.
+- 183 unit tests pass. 19 integration tests pass, including video persistence of uncertain
+  vision observations and a 404 for another user's `/analyses/{id}/vision`. ruff, mypy, web
+  lint, typecheck, and `next build` are clean. Apply `0006_vision` after pulling this phase.
+- A signed-in user uploaded a 3-second authorized tutorial clip. Speech and audio succeeded.
+  Vision was `unavailable` because no local ONNX weights are configured, and the analysis still
+  completed with warnings. The analysis page shows the vision section and states that
+  observations are not used to generate tab. Hosted Roboflow was not selected automatically.
 
 ## Tuning and capo timeline (2026-12-25)
 
@@ -134,7 +159,7 @@ with 7B was not re-run after this change.
 **Not verified:**
 - End-to-end `nofret analyze` timing with `qwen2.5:7b-instruct` after the compact schema.
 - The OpenAI providers are written but untested (no key, by design).
-- The vision detector has never run on real weights.
+- Local ONNX guitar weights are still user-supplied and were not present for a local detector run.
 - Peak memory of the 7B extraction run.
 
 **Decisions:**
@@ -194,7 +219,7 @@ and nothing conflicts with the target architecture.
 | # | Risk | Impact | Mitigation |
 |---|---|---|---|
 | R1 | **Media rights vs. core product promise.** Users discover tutorials on YouTube, but NOFRET may not download or extract YouTube audio or video. The YouTube captions API only allows caption downloads by the video owner. | The search → select → analyze flow cannot analyze the YouTube video itself. Users must upload a recording they have rights to. This is the biggest product risk. | Make upload the analysis path. Link uploads to a YouTube tutorial for embedded playback and sync, with an explicit offset alignment step. Pursue creator partnerships for authorized sources later. |
-| R2 | Vision model licensing. `guitar_detection-cnyil` is YOLOv11-based. Ultralytics YOLO code and weights are generally AGPL-3.0 or commercially licensed, and the CC BY 4.0 license covers the dataset, not necessarily the model or hosted inference. | Self-hosting weights in a closed-source service could breach AGPL. | Phase 7 verifies licensing first. Alternatives: Roboflow hosted inference under its terms, an Ultralytics commercial license, or training an Apache-licensed detector (such as RT-DETR or YOLOX) on the CC BY dataset. |
+| R2 | Vision model licensing. Version 3 lists YOLOv11 / YOLOv5 exports. Those weights are generally AGPL-3.0 or commercially licensed, and the CC BY 4.0 license covers the dataset, not the model or hosted inference. | Self-hosting weights in a closed-source service could breach AGPL. | Phase 7 verified availability and did not bundle weights. Default remains a user-supplied local ONNX file. Hosted Roboflow runs only when explicitly selected. A later detector can be trained with a more permissive license on the CC BY dataset. |
 | R3 | Accuracy of guitar transcription. Basic Pitch is a general polyphonic model, so strummed chords, mixed instruments, and speech overlapping playing will degrade it. | Wrong notes lead to wrong tabs. | Separate guitar with Demucs when needed, run speech VAD to skip talking-only regions, mark low-confidence sections, and use the benchmark to quantify. Make no accuracy claims without measurements. |
 | R4 | Vision generalization across camera angles, occlusion, and mirroring. The published mAP doesn't measure string/fret accuracy. | Fingering evidence may be unreliable. | Evaluate on a held-out labeled set first. Vision is optional evidence, so the pipeline degrades to speech+audio. |
 | R5 | OpenAI model and timestamp support changes. Not all transcription models return segment timestamps. | Loss of the timestamp alignment that sync depends on. | Model configurable by env var. Phase 4 verifies timestamp support of the chosen model against a real sample. |
@@ -240,8 +265,8 @@ and nothing conflicts with the target architecture.
 - [x] Free disk space, then `ollama pull qwen2.5:7b-instruct`.
 - [x] Run `nofret analyze` on the user's authorized tutorial recording and review the result.
 - [ ] Re-run full `nofret analyze` with 7B after the compact schema and review capo resolution.
-- [ ] Provide API keys when ready: `OPENAI_API_KEY` (Phase 4), `ROBOFLOW_API_KEY` (Phase 7).
-      `YOUTUBE_API_KEY` is configured locally for Phase 3 search.
+- [ ] Provide API keys when ready: `OPENAI_API_KEY` (Phase 4). `YOUTUBE_API_KEY` is configured
+      locally for Phase 3 search. `ROBOFLOW_API_KEY` was used for Phase 7 evaluation only.
 - [ ] Identify at least one authorized guitar tutorial recording for end-to-end testing.
 - [x] `DATABASE.md` and `SECURITY.md` for the Phase 2 account tables and auth controls.
 - [ ] Later phases will create: `README.md` expansion, `AI_PIPELINE.md`, `DEPLOYMENT.md`, API docs.
@@ -255,6 +280,6 @@ and nothing conflicts with the target architecture.
 
 ## Next recommended action
 
-1. Review the tuning/capo timeline, then commit when ready.
-2. Then begin **Phase 7: Computer vision analysis**, or Phase 8 if reconciliation should come first.
+1. Review Phase 7 vision observations, then commit when ready.
+2. Keep vision out of tab generation until it is evaluated independently.
 3. Show generated tabs only after they use the setup in effect at each timestamp.

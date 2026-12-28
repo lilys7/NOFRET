@@ -10,6 +10,7 @@ import type {
   SetupTimeline,
   Transcript,
   UserResponse,
+  VisionAnalysis,
 } from "@nofret/api-types";
 import { api } from "@/lib/api";
 
@@ -54,6 +55,11 @@ export default function AnalysisPage() {
     queryKey: ["analysis-setup", params.id],
     enabled: ready,
     queryFn: () => api<SetupTimeline>(`/analyses/${params.id}/setup`),
+  });
+  const vision = useQuery({
+    queryKey: ["analysis-vision", params.id],
+    enabled: ready,
+    queryFn: () => api<VisionAnalysis>(`/analyses/${params.id}/vision`),
   });
 
   if (me.isLoading || analysis.isLoading) {
@@ -102,7 +108,7 @@ export default function AnalysisPage() {
       </ul>
       {ACTIVE.has(analysis.data.status) ? (
         <p className="mt-6 text-sm text-muted">
-          Transcribing speech and detecting notes in the uploaded recording. This can take a few minutes.
+          Transcribing speech, detecting notes, and sampling video frames. This can take a few minutes.
         </p>
       ) : null}
 
@@ -240,6 +246,59 @@ export default function AnalysisPage() {
                 ))}
               </ul>
             </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {vision.data ? (
+        <section className="mt-10">
+          <h2 className="text-xl text-text">Vision observations</h2>
+          <p className="mt-3 text-sm text-muted">
+            {`${vision.data.frames.length} sampled frames${
+              vision.data.vision_model
+                ? ` · ${vision.data.vision_provider}/${vision.data.vision_model}`
+                : ""
+            }. These observations are not used to generate tab.`}
+          </p>
+          {vision.data.frames.length === 0 ? (
+            <p className="mt-3 text-sm text-muted">
+              No vision frames were stored. Audio-only uploads skip vision, and a missing local
+              detector leaves this pipeline unavailable.
+            </p>
+          ) : (
+            <ul className="mt-4 space-y-3">
+              {vision.data.frames.slice(0, 12).map((frame) => {
+                const detections = frame.payload.detections ?? [];
+                const counts = detections.reduce<Record<string, number>>((acc, item) => {
+                  acc[item.class_name] = (acc[item.class_name] ?? 0) + 1;
+                  return acc;
+                }, {});
+                const fingers = frame.payload.fingers ?? [];
+                return (
+                  <li
+                    key={frame.frame_index}
+                    className="rounded-lg border border-secondary bg-surface p-4"
+                  >
+                    <p className="text-text">{frame.frame_time.toFixed(1)}s</p>
+                    <p className="mt-2 text-sm text-muted">
+                      {Object.entries(counts)
+                        .map(([name, count]) => `${count} ${name}`)
+                        .join(" · ") || "no detections"}
+                    </p>
+                    <p className="mt-2 text-sm text-muted">
+                      geometry: {frame.payload.geometry?.status ?? "none"}
+                      {fingers.length ? ` · ${fingers.length} finger observations` : ""}
+                    </p>
+                    {frame.payload.capo ? (
+                      <p className="mt-2 text-sm text-muted">{frame.payload.capo.reason}</p>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {vision.data.frames.length > 12 ? (
+            <p className="mt-3 text-sm text-muted">Showing the first 12 sampled frames.</p>
           ) : null}
         </section>
       ) : null}

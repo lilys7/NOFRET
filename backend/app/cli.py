@@ -65,6 +65,14 @@ def _doctor(settings: Settings) -> int:
         line("vision", True, detector.model if detector else "disabled")
     except ProviderError as exc:
         line("vision", False, f"{exc.message} (vision is optional; analysis continues without it)")
+    print(
+        "roboflow key: "
+        + (
+            "set (only used if VISION_PROVIDER=roboflow)"
+            if settings.roboflow_api_key
+            else "not set (not required)"
+        )
+    )
 
     print(
         "openai key: "

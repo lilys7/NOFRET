@@ -43,7 +43,7 @@ Next.js web client.
 | Data | PostgreSQL 16, Redis 7, S3-compatible storage (MinIO locally, AWS S3 in production) |
 | Speech | faster-whisper (local, timestamped) and Ollama (local LLM, schema-constrained JSON) validated with Pydantic. OpenAI is an optional provider, never required |
 | Audio | ffmpeg, librosa, Spotify Basic Pitch, pretty_midi/mido, optional Demucs source separation |
-| Vision | OpenCV, onnxruntime (local YOLO-format detector), MediaPipe Hands later; Roboflow `guitar_detection-cnyil/3` is a candidate, to be evaluated first |
+| Vision | OpenCV, onnxruntime (local YOLO-format detector); Roboflow `guitar_detection-cnyil/3` evaluated as an optional hosted provider, not the default |
 | Music | custom deterministic guitar engine, music21 for theory helpers |
 | Tooling | uv (Python), pnpm workspaces (JS), ruff, mypy, pytest, ESLint, Prettier, Vitest, Playwright |
 | Ops | Docker, Docker Compose, GitHub Actions, Sentry, OpenTelemetry, structured JSON logs |

@@ -1,7 +1,7 @@
 # NOFRET security
 
-This is the Phase 5 threat model for accounts, sessions, discovery, authorized uploads,
-speech analysis, and audio analysis. Production hardening continues in later phases.
+This is the Phase 7 threat model for accounts, sessions, discovery, authorized uploads,
+speech analysis, audio analysis, and vision observations. Production hardening continues in later phases.
 
 ## Assets
 
@@ -73,10 +73,11 @@ are rejected as analysis sources.
 ### Speech and audio analysis
 
 Analyses run only on a signed-in user's own ready upload with rights attestation. Another user
-asking for an analysis, transcript, instruction list, or audio results gets 404. YouTube URLs
-are rejected as analysis sources. Transcription and note detection use the configured local
-providers; a missing local model or API key fails that pipeline instead of switching to a paid
-API. Analysis starts are rate-limited per user and capped by a daily quota.
+asking for an analysis, transcript, instruction list, audio results, or vision observations
+gets 404. YouTube URLs are rejected as analysis sources. Transcription, note detection, and
+vision use the configured providers; a missing local model or API key fails that pipeline
+instead of switching to a paid API. Hosted Roboflow inference runs only when
+`VISION_PROVIDER=roboflow`. Analysis starts are rate-limited per user and capped by a daily quota.
 
 ## Out of scope until later phases
 

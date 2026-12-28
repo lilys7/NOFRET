@@ -8,6 +8,7 @@ from app.models.analysis import (
     MusicalObservation,
     PipelineRun,
     TranscriptSegment,
+    VisionObservation,
 )
 from app.models.audit_log import AuditLog
 from app.models.catalog import Artist, Song, Tutorial
@@ -32,4 +33,5 @@ __all__ = [
     "TranscriptSegment",
     "Tutorial",
     "User",
+    "VisionObservation",
 ]

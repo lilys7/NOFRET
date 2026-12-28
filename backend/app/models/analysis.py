@@ -1,10 +1,20 @@
-"""analysis records, transcripts, instructions, and audio events."""
+"""analysis records, transcripts, instructions, audio events, and vision frames."""
 
 import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -60,6 +70,9 @@ class Analysis(TimestampMixin, Base):
     )
     chord_events = relationship(
         "ChordEvent", back_populates="analysis", cascade="all, delete-orphan"
+    )
+    vision_observations = relationship(
+        "VisionObservation", back_populates="analysis", cascade="all, delete-orphan"
     )
 
 
@@ -185,3 +198,24 @@ class ChordEvent(TimestampMixin, Base):
     ir_schema_version: Mapped[str] = mapped_column(String(32), default="0.1.0")
 
     analysis = relationship("Analysis", back_populates="chord_events")
+
+
+class VisionObservation(TimestampMixin, Base):
+    __tablename__ = "vision_observations"
+    __table_args__ = (
+        UniqueConstraint("analysis_id", "frame_index", name="uq_vision_observations_frame"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    analysis_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("analyses.id", ondelete="CASCADE"), index=True
+    )
+    frame_index: Mapped[int] = mapped_column(Integer)
+    frame_time: Mapped[float] = mapped_column(Float)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    suitable_for_tab: Mapped[bool] = mapped_column(Boolean, default=False)
+    model_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    model_version: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    ir_schema_version: Mapped[str] = mapped_column(String(32), default="0.3.0")
+
+    analysis = relationship("Analysis", back_populates="vision_observations")

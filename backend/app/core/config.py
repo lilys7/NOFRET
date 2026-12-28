@@ -75,13 +75,18 @@ class Settings(BaseSettings):
     audio_chunk_overlap_seconds: float = 0.5
 
     # vision object detection (local onnx weights only by default)
-    vision_provider: Literal["onnx_yolo", "none"] = "onnx_yolo"
+    vision_provider: Literal["onnx_yolo", "roboflow", "none"] = "onnx_yolo"
     vision_model_path: Path | None = None
     vision_class_names: str = "dot,finger,fret,fretboard"
     vision_input_size: int = 640
     vision_confidence_threshold: float = 0.4
     vision_frame_interval_seconds: float = 2.0
     vision_max_frames_per_analysis: int = 600
+    # hosted roboflow is used only when vision_provider is explicitly roboflow
+    roboflow_api_key: SecretStr | None = None
+    roboflow_model_id: str = "guitar_detection-cnyil/3"
+    roboflow_api_url: str = "https://serverless.roboflow.com"
+    roboflow_timeout_seconds: float = 30.0
 
     # optional cloud provider; never used unless explicitly selected above
     openai_api_key: SecretStr | None = None
