@@ -7,6 +7,7 @@ import type {
   Analysis,
   AudioAnalysis,
   InstructionList,
+  Reconciliation,
   SetupTimeline,
   Transcript,
   UserResponse,
@@ -61,6 +62,11 @@ export default function AnalysisPage() {
     enabled: ready,
     queryFn: () => api<VisionAnalysis>(`/analyses/${params.id}/vision`),
   });
+  const reconciliation = useQuery({
+    queryKey: ["analysis-reconciliation", params.id],
+    enabled: ready,
+    queryFn: () => api<Reconciliation>(`/analyses/${params.id}/reconciliation`),
+  });
 
   if (me.isLoading || analysis.isLoading) {
     return <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-16 text-muted">Loading analysis…</main>;
@@ -81,6 +87,8 @@ export default function AnalysisPage() {
   if (analysis.isError || !analysis.data) {
     return <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-16 text-muted">Analysis not found.</main>;
   }
+
+  const reviewNoteCount = reconciliation.data?.notes.filter((note) => note.needs_review).length ?? 0;
 
   return (
     <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-16">
@@ -110,6 +118,46 @@ export default function AnalysisPage() {
         <p className="mt-6 text-sm text-muted">
           Transcribing speech, detecting notes, and sampling video frames. This can take a few minutes.
         </p>
+      ) : null}
+
+      {reconciliation.data ? (
+        <section className="mt-10">
+          <h2 className="text-xl text-text">Reconciliation</h2>
+          <p className="mt-3 text-sm text-muted">
+            {`Uncalibrated confidence ${reconciliation.data.confidence.toFixed(2)}. `}
+            {reconciliation.data.needs_review ? "This analysis is marked for review. " : ""}
+            {reconciliation.data.validation_ok
+              ? "The stored arrangement passed playability checks. "
+              : "The stored arrangement failed playability checks. "}
+            Tabs are not rendered yet.
+          </p>
+          <p className="mt-2 text-sm text-muted">
+            {reconciliation.data.vision_used_for_ranking
+              ? "Vision contributed to fret ranking."
+              : "Vision observations were kept and were not used to choose frets."}
+          </p>
+          {reconciliation.data.conflicts.length > 0 ? (
+            <ul className="mt-4 space-y-2 text-sm text-muted">
+              {reconciliation.data.conflicts.map((conflict) => (
+                <li key={`${conflict.kind}-${conflict.description}`}>{conflict.description}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-3 text-sm text-muted">No contradictory evidence was recorded.</p>
+          )}
+          {reconciliation.data.missing_evidence.length > 0 ? (
+            <ul className="mt-4 space-y-2 text-sm text-muted">
+              {reconciliation.data.missing_evidence.map((item) => (
+                <li key={`${item.source}-${item.reason}`}>{item.reason}</li>
+              ))}
+            </ul>
+          ) : null}
+          {reviewNoteCount > 0 ? (
+            <p className="mt-4 text-sm text-muted">
+              {`${reviewNoteCount} ${reviewNoteCount === 1 ? "note is" : "notes are"} marked for review because the score is low or two fret positions are close.`}
+            </p>
+          ) : null}
+        </section>
       ) : null}
 
       {setup.data ? (

@@ -15,6 +15,7 @@ explicitly select them.
 | Tempo, beats, chords, onsets, patterns | librosa plus repeated pitch n-grams | none | `app/pipelines/audio/` |
 | Vision detection | local ONNX YOLO weights you supply (`VISION_MODEL_PATH`) | Roboflow hosted inference, only if `VISION_PROVIDER=roboflow` | `app/ai/providers/onnx_yolo_detector.py`, `app/pipelines/vision/` |
 | Music engine | NOFRET Python code (tuning, capo, fret mapping, chords, diagrams, fingering, tab) | none | `app/music/` |
+| Reconciliation | deterministic merge of speech, audio, vision, theory, and user corrections | none | `app/pipelines/reconciliation/` |
 
 ### Provider architecture
 
@@ -181,7 +182,12 @@ so no media is committed. Override models with `NOFRET_TEST_WHISPER_MODEL` and
   detector. Geometry estimates fret order and six uncertain string lanes. Finger boxes are
   mapped to a lane and a visible fret space when the landmarks are usable. String numbers,
   absolute frets, and pressing versus hovering stay unset. `suitable_for_tab` is always false,
-  so vision never generates tab.
+  so vision never generates tab. Reconciliation keeps those frames and does not use them to
+  choose frets.
+- **Reconciliation keeps disagreements.** Speech, audio, vision, theory candidates, and any
+  user corrections are written into one versioned record. A conflict is stored with its
+  sources. Missing evidence is listed. Confidence is an uncalibrated mix of note score,
+  candidate margin, and source agreement.
 - **The candidate Roboflow model has no capo class.** Classes are `dot`, `finger`, `fret`,
   and `fretboard`. A visible capo is not turned into a capo observation. Dataset license
   CC BY 4.0 covers the images, not automatically the trained weights. Version 3 lists

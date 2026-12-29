@@ -7,7 +7,9 @@ from app.models.analysis import (
     ChordEvent,
     MusicalObservation,
     PipelineRun,
+    ReconciliationRecord,
     TranscriptSegment,
+    UserCorrection,
     VisionObservation,
 )
 from app.models.audit_log import AuditLog
@@ -28,10 +30,12 @@ __all__ = [
     "MediaAsset",
     "MusicalObservation",
     "PipelineRun",
+    "ReconciliationRecord",
     "Session",
     "Song",
     "TranscriptSegment",
     "Tutorial",
     "User",
+    "UserCorrection",
     "VisionObservation",
 ]

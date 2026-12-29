@@ -238,6 +238,16 @@ def test_speech_analysis_persists_transcript_and_grounded_instructions(
     assert vision.status_code == 200, vision.text
     assert vision.json()["frames"] == []
     assert vision.json()["suitable_for_tab"] is False
+    reconciliation = client.get(f"/analyses/{analysis_id}/reconciliation")
+    assert reconciliation.status_code == 200, reconciliation.text
+    body_recon = reconciliation.json()
+    assert body_recon["arrangement_stored"] is True
+    assert body_recon["validation_ok"] is True
+    assert body_recon["vision_used_for_ranking"] is False
+    assert body_recon["confidence_calibrated"] is False
+    refreshed = client.get(f"/analyses/{analysis_id}").json()
+    pipelines = {item["name"]: item["status"] for item in refreshed["pipelines"]}
+    assert pipelines["reconcile"] == "succeeded"
 
 
 def test_other_user_cannot_read_an_analysis(
@@ -268,6 +278,8 @@ def test_other_user_cannot_read_an_analysis(
     assert hidden_setup.status_code == 404
     hidden_vision = stranger.get(f"/analyses/{analysis_id}/vision")
     assert hidden_vision.status_code == 404
+    hidden_reconciliation = stranger.get(f"/analyses/{analysis_id}/reconciliation")
+    assert hidden_reconciliation.status_code == 404
 
 
 def _make_lesson_mp4(tmp_path: Path) -> Path:
@@ -332,3 +344,10 @@ def test_video_analysis_persists_uncertain_vision_observations(
     assert frame["geometry"]["status"] == "ok"
     assert frame["fingers"]
     assert frame["fingers"][0]["string_number"] is None
+    reconciliation = client.get(f"/analyses/{analysis_id}/reconciliation")
+    assert reconciliation.status_code == 200, reconciliation.text
+    assert reconciliation.json()["vision_used_for_ranking"] is False
+    assert any(
+        "not used to choose frets" in item["reason"]
+        for item in reconciliation.json()["missing_evidence"]
+    )

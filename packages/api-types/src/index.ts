@@ -206,3 +206,32 @@ export type VisionAnalysis = {
     };
   }>;
 };
+
+export type Reconciliation = {
+  analysis_id: string;
+  schema_version: string;
+  ir_schema_version: string;
+  confidence: number;
+  confidence_calibrated: boolean;
+  needs_review: boolean;
+  review_reasons: string[];
+  validation_ok: boolean;
+  vision_used_for_ranking: boolean;
+  conflicts: Array<{ kind: string; description: string; t: number | null }>;
+  missing_evidence: Array<{ source: string; reason: string; t: number | null }>;
+  notes: Array<{
+    start: number;
+    pitch_midi: number;
+    chosen_string: number | null;
+    chosen_fret: number | null;
+    margin: number | null;
+    confidence: number;
+    needs_review: boolean;
+    review_reasons: string[];
+    candidates: Array<{ string: number; fret: number; rank: number; score: number }>;
+  }>;
+  evidence_count: number;
+  user_correction_ids: string[];
+  arrangement_stored: boolean;
+  warnings: string[];
+};
