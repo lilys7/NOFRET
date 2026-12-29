@@ -16,10 +16,8 @@ from app.ai.errors import ProviderError, ProviderUnavailableError
 from app.ai.interfaces import JsonLLM, NoteTranscriber, ObjectDetector, SpeechTranscriber
 from app.core.config import Settings
 from app.media.ffmpeg import MediaError, extract_audio, probe
-from app.pipelines import reconcile
 from app.pipelines.audio.analysis import AudioResult, analyze_audio
 from app.pipelines.ir import AnalysisIR, PipelineRun
-from app.pipelines.setup import build_setup_timeline, summarize_setup
 from app.pipelines.speech.extractor import extract_with_llm
 from app.pipelines.speech.rules import extract_rule_based
 from app.pipelines.vision.pipeline import analyze_video
@@ -222,6 +220,8 @@ def analyze_media(
 
 
 def _reconcile(ir: AnalysisIR, audio: AudioResult | None) -> None:
+    from app.pipelines.reconciliation.engine import reconcile_ir
+
     speech_ok = ir.pipelines["speech"].status == "succeeded"
     audio_ok = ir.pipelines["audio"].status == "succeeded"
     if not speech_ok and not audio_ok:
@@ -230,12 +230,10 @@ def _reconcile(ir: AnalysisIR, audio: AudioResult | None) -> None:
         return
 
     duration = audio.duration if audio is not None else ir.media.duration
-    ir.setup_windows, setup_conflicts = build_setup_timeline(ir.instructions, duration)
-    ir.tuning, tuning, ir.capo = summarize_setup(ir.setup_windows, ir.instructions)
-    ir.conflicts.extend(setup_conflicts)
-    if ir.tuning.status == "assumed_default":
+    result = reconcile_ir(ir, duration)
+    if ir.tuning and ir.tuning.status == "assumed_default":
         ir.warnings.append("no tuning was stated; standard tuning is assumed")
-    if ir.capo.status == "not_stated":
+    if ir.capo and ir.capo.status == "not_stated":
         ir.warnings.append("no capo was mentioned; frets are computed without a capo")
     if len({(w.tuning_name, w.capo) for w in ir.setup_windows}) > 1:
         ir.warnings.append(
@@ -245,32 +243,12 @@ def _reconcile(ir: AnalysisIR, audio: AudioResult | None) -> None:
     for name, run in ir.pipelines.items():
         if run.status not in ("succeeded", "skipped"):
             ir.warnings.append(f"{name} pipeline {run.status}: {run.error}")
-
-    if audio_ok and audio is not None:
-        ir.conflicts.extend(
-            reconcile.audio_range_conflicts_for_timeline(ir.notes, ir.setup_windows)
-        )
-        ir.conflicts.extend(
-            reconcile.chord_conflicts(
-                ir.instructions, ir.chords, ir.capo.fret, windows=ir.setup_windows
-            )
-        )
-        spans = [(s.start, s.end) for s in ir.transcript.segments] if ir.transcript else []
-        ir.arrangement = reconcile.build_tab(
-            notes=ir.notes,
-            instructions=ir.instructions,
-            tuning=tuning,
-            capo=ir.capo.fret,
-            beat_times=ir.beat_times,
-            tempo_bpm=ir.tempo_bpm,
-            duration=audio.duration,
-            audio_chords=ir.chords,
-            speech_spans=spans,
-            warnings=["confidence values are uncalibrated model scores"],
-            windows=ir.setup_windows,
-        )
-    else:
+    if not audio_ok:
         ir.warnings.append("no tab generated: audio analysis did not succeed")
+    if result.conflicts:
+        ir.warnings.append("reconciliation kept contradictory evidence for review")
+    if not result.validation.ok:
+        ir.warnings.append("the arrangement failed playability validation")
 
     all_ok = all(r.status == "succeeded" for r in ir.pipelines.values())
     ir.status = (

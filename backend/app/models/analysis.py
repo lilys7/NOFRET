@@ -74,6 +74,15 @@ class Analysis(TimestampMixin, Base):
     vision_observations = relationship(
         "VisionObservation", back_populates="analysis", cascade="all, delete-orphan"
     )
+    user_corrections = relationship(
+        "UserCorrection", back_populates="analysis", cascade="all, delete-orphan"
+    )
+    reconciliation = relationship(
+        "ReconciliationRecord",
+        back_populates="analysis",
+        cascade="all, delete-orphan",
+        uselist=False,
+    )
 
 
 class PipelineRun(TimestampMixin, Base):
@@ -219,3 +228,39 @@ class VisionObservation(TimestampMixin, Base):
     ir_schema_version: Mapped[str] = mapped_column(String(32), default="0.3.0")
 
     analysis = relationship("Analysis", back_populates="vision_observations")
+
+
+class UserCorrection(TimestampMixin, Base):
+    __tablename__ = "user_corrections"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    analysis_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("analyses.id", ondelete="CASCADE"), index=True
+    )
+    owner_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(32))
+    t_start: Mapped[float] = mapped_column(Float)
+    t_end: Mapped[float] = mapped_column(Float)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+
+    analysis = relationship("Analysis", back_populates="user_corrections")
+
+
+class ReconciliationRecord(TimestampMixin, Base):
+    __tablename__ = "reconciliation_results"
+    __table_args__ = (UniqueConstraint("analysis_id", name="uq_reconciliation_results_analysis"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    analysis_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("analyses.id", ondelete="CASCADE"), index=True
+    )
+    schema_version: Mapped[str] = mapped_column(String(32))
+    ir_schema_version: Mapped[str] = mapped_column(String(32))
+    confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    needs_review: Mapped[bool] = mapped_column(Boolean, default=True)
+    validation_ok: Mapped[bool] = mapped_column(Boolean, default=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+
+    analysis = relationship("Analysis", back_populates="reconciliation")

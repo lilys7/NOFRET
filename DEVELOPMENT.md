@@ -1,15 +1,16 @@
 # NOFRET Development Guide
 
 Status: the local AI pipeline, Phase 1 stack, Phase 2 accounts/library, Phase 3 search and
-uploads, Phase 4 speech analysis, Phase 5 audio analysis, Phase 6 music engine, and Phase 7
-vision observations are in this repo. Copy `.env.example` to `.env` before starting services. If host port 5432 is taken, set
+uploads, Phase 4 speech analysis, Phase 5 audio analysis, Phase 6 music engine, Phase 7
+vision observations, and Phase 8 reconciliation are in this repo. Copy `.env.example` to `.env` before starting services. If host port 5432 is taken, set
 `POSTGRES_PORT=5433` and point `DATABASE_URL` at that port. Search needs `YOUTUBE_API_KEY`.
 Browser uploads need `S3_PUBLIC_ENDPOINT_URL=http://localhost:9000`. Speech analysis uses local
 faster-whisper and Ollama by default. Audio analysis uses local Basic Pitch and librosa. The
 music engine maps those notes to frets using the tuning and capo in effect at each timestamp.
-Vision samples video frames and stores uncertain geometry. It does not generate tab.
+Vision samples video frames and stores uncertain geometry. Reconciliation merges the pipeline
+outputs, keeps conflicts, and stores a versioned arrangement. Tabs are not rendered yet.
 Docker workers reach Ollama at
-`host.docker.internal:11434`. Apply `0006_vision` after pulling this phase.
+`host.docker.internal:11434`. Apply `0007_reconciliation` after pulling this phase.
 
 ## 1. Prerequisites
 

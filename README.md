@@ -3,8 +3,8 @@
 AI-assisted guitar tutorial transcription: turn an instructor's actual arrangement into
 structured, editable tablature.
 
-Status: Phase 7 computer vision observations, on top of the music engine, audio analysis,
-speech analysis, search, accounts, and the Phase 1 foundation. See
+Status: Phase 8 multimodal reconciliation, on top of vision observations, the music engine,
+audio analysis, speech analysis, search, accounts, and the Phase 1 foundation. See
 [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ```bash

@@ -196,6 +196,7 @@ def build_tab(
     speech_spans: list[tuple[float, float]],
     warnings: list[str],
     windows: list[SetupWindow] | None = None,
+    extra_evidence: list[PositionEvidence] | None = None,
 ) -> TabArrangement:
     timeline = windows or [
         SetupWindow(
@@ -208,7 +209,8 @@ def build_tab(
             capo_status="stated" if capo else "not_stated",
         )
     ]
-    result = _finger_windows(notes, timeline, placement_evidence(instructions))
+    evidence = [*placement_evidence(instructions), *(extra_evidence or [])]
+    result = _finger_windows(notes, timeline, evidence)
     tab_warnings = list(warnings)
     if result.unplayable:
         tab_warnings.append(

@@ -1,6 +1,6 @@
 # NOFRET database
 
-Phase 7 adds vision observations for sampled frames. Phase 5 adds audio note events, chord estimates, tempo, onsets, and repeated patterns.
+Phase 8 adds reconciliation results and user corrections. Phase 7 adds vision observations for sampled frames. Phase 5 adds audio note events, chord estimates, tempo, onsets, and repeated patterns.
 Media files stay in object storage, never in Postgres. YouTube audio and video are never downloaded.
 
 ## Conventions
@@ -145,7 +145,7 @@ Only YouTube metadata is stored. Playback uses the official embed URL.
 | error | text | |
 | notes | jsonb | |
 
-Phase 7 runs preprocess, speech, audio, and vision. Audio-only uploads skip vision. A missing detector marks vision `unavailable` and does not fail the analysis.
+Phase 8 runs preprocess, speech, audio, vision, and reconcile. Audio-only uploads skip vision. A missing detector marks vision `unavailable` and does not fail the analysis.
 
 ### `analysis_jobs`
 
@@ -211,6 +211,32 @@ Phase 7 runs preprocess, speech, audio, and vision. Audio-only uploads skip visi
 | payload | jsonb | raw detections plus geometry, finger maps, capo investigation, tracks |
 | suitable_for_tab | boolean | always false in phase 7 |
 
+### `user_corrections`
+
+| column | type | notes |
+|---|---|---|
+| id | uuid | primary key |
+| analysis_id | uuid | references `analyses.id`, cascade delete |
+| owner_id | uuid | references `users.id`, cascade delete |
+| kind | varchar(32) | `tuning`, `capo`, or `note_position` |
+| t_start / t_end | float | time range the correction applies to |
+| payload | jsonb | correction values; original model rows stay unchanged |
+
+The Phase 10 editor will write these rows. Phase 8 reads them if present.
+
+### `reconciliation_results`
+
+| column | type | notes |
+|---|---|---|
+| id | uuid | primary key |
+| analysis_id | uuid | unique, references `analyses.id`, cascade delete |
+| schema_version | varchar(32) | reconciliation schema, currently `0.1.0` |
+| ir_schema_version | varchar(32) | shared ir schema, currently `0.4.0` |
+| confidence | float | uncalibrated aggregate |
+| needs_review | boolean | |
+| validation_ok | boolean | playability check result |
+| payload | jsonb | versioned reconciliation record, including the stored arrangement |
+
 ## Migrations
 
 ```bash
@@ -223,10 +249,11 @@ uv run alembic downgrade 0001_initial
 `0003_discovery` creates artists, songs, tutorials, and media_assets. `0004_speech` creates
 analyses, pipeline_runs, analysis_jobs, transcript_segments, and musical_observations.
 `0005_audio` adds audio summary fields on analyses plus `audio_note_events` and `chord_events`.
-`0006_vision` creates `vision_observations`.
+`0006_vision` creates `vision_observations`. `0007_reconciliation` creates
+`user_corrections` and `reconciliation_results`.
 Each revision can be reversed with `downgrade`.
 
 ## Planned tables
 
 tuning_configurations, tab_arrangements,
-tab_sections, tab_measures, user_corrections, processing_logs, usage_records.
+tab_sections, tab_measures, processing_logs, usage_records.

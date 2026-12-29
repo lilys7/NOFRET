@@ -11,6 +11,7 @@ from app.schemas.analysis import (
     AnalysisResponse,
     AudioAnalysisResponse,
     InstructionListResponse,
+    ReconciliationResponse,
     SetupTimelineResponse,
     TranscriptResponse,
     VisionAnalysisResponse,
@@ -57,6 +58,13 @@ async def get_setup(analysis_id: UUID, db: DbSession, user: CurrentUser) -> Setu
 @router.get("/analyses/{analysis_id}/vision", response_model=VisionAnalysisResponse)
 async def get_vision(analysis_id: UUID, db: DbSession, user: CurrentUser) -> VisionAnalysisResponse:
     return await analysis_service.get_vision(db, user, analysis_id)
+
+
+@router.get("/analyses/{analysis_id}/reconciliation", response_model=ReconciliationResponse)
+async def get_reconciliation(
+    analysis_id: UUID, db: DbSession, user: CurrentUser
+) -> ReconciliationResponse:
+    return await analysis_service.get_reconciliation(db, user, analysis_id)
 
 
 @router.get("/users/me/analyses", response_model=AnalysisListResponse)

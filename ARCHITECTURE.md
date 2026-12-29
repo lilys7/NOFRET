@@ -147,8 +147,9 @@ request-facing business logic. ML pipeline code stays separate from it.
 Full detail will live in `DATABASE.md` (Phase 2). Core entities: users, sessions, artists, songs,
 tutorials (YouTube metadata only), media_assets (uploaded files in S3, with rights attestation and
 retention date), analyses, pipeline_runs, analysis_jobs, transcript_segments, musical_observations,
-audio_note_events, chord_events, vision_observations, tuning_configurations, tab_arrangements,
-tab_sections, tab_measures, user_corrections, library_items, processing_logs, audit_logs, usage_records.
+audio_note_events, chord_events, vision_observations, user_corrections, reconciliation_results,
+tuning_configurations, tab_arrangements, tab_sections, tab_measures, library_items,
+processing_logs, audit_logs, usage_records.
 
 Principles: UUID primary keys, FK constraints, explicit indexes, JSONB only for versioned IR
 payloads and raw provider responses, media never stored in Postgres, and every result row records the
@@ -227,9 +228,10 @@ changes bump the major version with a migration function.
    the same timeline. Audio and vision do not silently overwrite a spoken instruction.
 2. For each time window, map audio note events to all playable (string, fret) candidates with
    the music engine.
-3. Score candidates with weighted features: agreement with vision positions, agreement with
-   stated chord shapes or finger placements, hand-span feasibility, continuity with neighbors,
-   and open-string usage consistent with the stated tuning.
+3. Score candidates with weighted features: agreement with vision positions only when a frame
+   is marked suitable and has a string and fret, agreement with stated chord shapes or finger
+   placements, hand-span feasibility, continuity with neighbors, and open-string usage
+   consistent with the stated tuning. Uncertain vision stays listed and unused.
 4. Choose the best path through each phrase with a Viterbi/dynamic-programming pass, so fingering
    is optimized over sequences rather than per note.
 5. Record every conflict, such as "transcript says capo 2, audio implies capo 0", with all evidence

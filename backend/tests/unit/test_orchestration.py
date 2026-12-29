@@ -71,7 +71,9 @@ def test_full_flow_with_fakes(tone_wav: tuple[Path, list[int]]) -> None:
     # b2 with drop d and capo 2 -> open 5th string (a2 + 2)
     assert (notes[0].string, notes[0].fret) == (5, 0)
     assert ir.status == "completed_with_warnings"  # llm disabled
-    assert ir.ir_schema_version == "0.3.0"
+    assert ir.ir_schema_version == "0.4.0"
+    assert ir.reconciliation is not None
+    assert ir.reconciliation.validation.ok
     assert ir.setup_windows
     assert ir.setup_windows[-1].capo == 2
 

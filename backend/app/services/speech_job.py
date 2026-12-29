@@ -14,7 +14,13 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.ai import registry
 from app.ai.errors import ProviderError, ProviderUnavailableError
-from app.ai.interfaces import JsonLLM, NoteTranscriber, ObjectDetector, SpeechTranscriber
+from app.ai.interfaces import (
+    JsonLLM,
+    NoteEvent,
+    NoteTranscriber,
+    ObjectDetector,
+    SpeechTranscriber,
+)
 from app.core.config import Settings, get_settings
 from app.db.base import utcnow
 from app.db.sync_session import sync_session
@@ -28,11 +34,19 @@ from app.models import (
     MediaAsset,
     MusicalObservation,
     PipelineRun,
+    ReconciliationRecord,
     TranscriptSegment,
+    UserCorrection,
     VisionObservation,
 )
 from app.pipelines.audio.analysis import analyze_audio
-from app.pipelines.ir import IR_SCHEMA_VERSION
+from app.pipelines.ir import IR_SCHEMA_VERSION, ChordEstimate, Instruction, VisionFrame
+from app.pipelines.reconciliation.engine import reconcile
+from app.pipelines.reconciliation.load import (
+    correction_from_row,
+    instruction_from_payload,
+    vision_frame_from_payload,
+)
 from app.pipelines.speech.extractor import extract_with_llm
 from app.pipelines.speech.rules import extract_rule_based
 from app.pipelines.vision.pipeline import analyze_video
@@ -355,6 +369,173 @@ def _run_vision(
             logger.exception("vision analysis %s crashed", analysis.id)
 
 
+def _status(analysis: Analysis, name: str) -> str:
+    try:
+        return _pipeline(analysis, name).status
+    except RuntimeError:
+        return "skipped"
+
+
+def _run_reconcile(
+    session: Session,
+    analysis: Analysis,
+    duration: float,
+    warnings: list[str],
+) -> None:
+    try:
+        run = _pipeline(analysis, "reconcile")
+    except RuntimeError:
+        run = PipelineRun(
+            analysis_id=analysis.id,
+            name="reconcile",
+            status="pending",
+            notes=[],
+            attempt=1,
+        )
+        session.add(run)
+        analysis.pipeline_runs.append(run)
+    run.status = "running"
+    session.flush()
+    started = time.monotonic()
+    try:
+        observations = list(
+            session.execute(
+                select(MusicalObservation)
+                .where(MusicalObservation.analysis_id == analysis.id)
+                .order_by(MusicalObservation.t_start, MusicalObservation.observation_key)
+            ).scalars()
+        )
+        instructions: list[Instruction] = []
+        for observation in observations:
+            parsed_instruction = instruction_from_payload(
+                dict(observation.payload or {}),
+                {
+                    "id": observation.observation_key,
+                    "type": observation.type,
+                    "source": observation.source,
+                    "method": observation.method,
+                    "segment_id": observation.segment_index,
+                    "t_start": observation.t_start,
+                    "t_end": observation.t_end,
+                    "evidence": observation.evidence,
+                },
+            )
+            if parsed_instruction is not None:
+                instructions.append(parsed_instruction)
+        notes = [
+            NoteEvent(
+                start=note.start_seconds,
+                end=note.end_seconds,
+                pitch_midi=note.pitch_midi,
+                amplitude=note.amplitude,
+            )
+            for note in session.execute(
+                select(AudioNoteEvent)
+                .where(AudioNoteEvent.analysis_id == analysis.id)
+                .order_by(AudioNoteEvent.start_seconds, AudioNoteEvent.pitch_midi)
+            ).scalars()
+        ]
+        chords = [
+            ChordEstimate(
+                start=chord.start_seconds,
+                end=chord.end_seconds,
+                label=chord.label,
+                score=chord.score,
+            )
+            for chord in session.execute(
+                select(ChordEvent)
+                .where(ChordEvent.analysis_id == analysis.id)
+                .order_by(ChordEvent.start_seconds)
+            ).scalars()
+        ]
+        frames: list[VisionFrame] = []
+        for vision_row in session.execute(
+            select(VisionObservation)
+            .where(VisionObservation.analysis_id == analysis.id)
+            .order_by(VisionObservation.frame_index)
+        ).scalars():
+            frame = vision_frame_from_payload(dict(vision_row.payload or {}))
+            if frame is not None:
+                frames.append(frame)
+        corrections = []
+        for correction_row in session.execute(
+            select(UserCorrection).where(UserCorrection.analysis_id == analysis.id)
+        ).scalars():
+            parsed_correction = correction_from_row(
+                str(correction_row.id),
+                correction_row.kind,
+                correction_row.t_start,
+                correction_row.t_end,
+                dict(correction_row.payload or {}),
+            )
+            if parsed_correction is not None:
+                corrections.append(parsed_correction)
+        segments = list(
+            session.execute(
+                select(TranscriptSegment)
+                .where(TranscriptSegment.analysis_id == analysis.id)
+                .order_by(TranscriptSegment.segment_index)
+            ).scalars()
+        )
+        result = reconcile(
+            instructions=instructions,
+            notes=notes,
+            chords=chords,
+            frames=frames,
+            corrections=corrections,
+            beat_times=[float(value) for value in (analysis.beat_times or [])],
+            tempo_bpm=analysis.tempo_bpm,
+            duration=duration,
+            speech_spans=[(item.start_seconds, item.end_seconds) for item in segments],
+            speech_ok=_status(analysis, "speech") == "succeeded",
+            audio_ok=_status(analysis, "audio") == "succeeded",
+            vision_status=_status(analysis, "vision"),
+        )
+        existing = session.execute(
+            select(ReconciliationRecord).where(ReconciliationRecord.analysis_id == analysis.id)
+        ).scalar_one_or_none()
+        payload = result.model_dump(mode="json")
+        if existing is None:
+            session.add(
+                ReconciliationRecord(
+                    analysis_id=analysis.id,
+                    schema_version=result.schema_version,
+                    ir_schema_version=result.ir_schema_version,
+                    confidence=result.confidence,
+                    needs_review=result.needs_review,
+                    validation_ok=result.validation.ok,
+                    payload=payload,
+                )
+            )
+        else:
+            existing.schema_version = result.schema_version
+            existing.ir_schema_version = result.ir_schema_version
+            existing.confidence = result.confidence
+            existing.needs_review = result.needs_review
+            existing.validation_ok = result.validation.ok
+            existing.payload = payload
+        run.notes = [
+            f"{len(result.conflicts)} conflicts kept",
+            f"{len(result.missing_evidence)} missing-evidence notes",
+            (
+                "vision used for ranking"
+                if result.vision_used_for_ranking
+                else "vision not used for ranking"
+            ),
+        ]
+        if result.needs_review:
+            warnings.append("reconciliation marked this analysis for review")
+        if result.conflicts:
+            warnings.append("contradictory evidence was kept and listed in reconciliation")
+        run.status = "succeeded"
+        run.duration_seconds = round(time.monotonic() - started, 2)
+    except Exception as exc:
+        message = _record_pipeline_error(run, exc)
+        run.duration_seconds = round(time.monotonic() - started, 2)
+        warnings.append(f"reconcile pipeline {run.status}: {message}")
+        logger.exception("reconciliation %s crashed", analysis.id)
+
+
 def run_speech_analysis(
     analysis_id: UUID,
     *,
@@ -459,6 +640,8 @@ def run_speech_analysis(
                     make_detector,
                     warnings,
                 )
+                if speech_ok or audio_ok:
+                    _run_reconcile(session, analysis, info.duration, warnings)
                 analysis.warnings = warnings
                 analysis.rejected_extractions = rejected
                 analysis.finished_at = utcnow()

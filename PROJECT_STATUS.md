@@ -1,7 +1,7 @@
 # NOFRET Project Status
 
-Last updated: 2026-12-25
-Current phase: **Phase 7 vision observations are in place. Tabs still need a later rendering phase, and vision is not used to generate them.**
+Last updated: 2026-12-28
+Current phase: **Phase 8 reconciliation is in place. Speech, audio, vision, theory, and user corrections share one versioned record. Tabs are stored, not rendered yet.**
 
 Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype. Phases 1–2 added the web/API foundation and accounts. Phase 3 adds YouTube discovery, metadata storage, embeds, and rights-attested uploads. Phase 4 persists timestamped transcripts and grounded instructions from authorized uploads. Phase 5 persists audio analysis from those same uploads. Phase 6 finishes the deterministic music engine used to turn notes into frets.
 
@@ -17,13 +17,31 @@ Out-of-order work: parts of Phases 4–8 exist as a local command-line prototype
 | 5 | Audio analysis and note transcription | done: chunked basic pitch, librosa onsets/tempo/chords, pattern detection, first onset metrics, web persistence |
 | 6 | Guitar music engine | done: tunings, capo, mapping, chords, fingering dp, diagrams, patterns, beats, json serialization |
 | 7 | Computer vision analysis | done: model evaluation, geometry, uncertain finger maps, tracking, persistence; not used for tab |
-| 8 | Multimodal reconciliation | initial: carry-forward tuning/capo timeline, chord conflicts, placement evidence, review flags |
+| 8 | Multimodal reconciliation | done: shared ir, provenance, kept conflicts, candidate ranking, uncalibrated confidence, playability checks; vision still not used to choose frets |
 | 9 | Tab generation and rendering | not started |
 | 10 | Video synchronization and tab editing | not started |
 | 11 | Complete product experience | not started |
 | 12 | Testing, optimization, security | not started |
 | 13 | Production deployment | not started |
 | 14 | Scalability and mobile architecture | not started |
+
+## Phase 8 multimodal reconciliation (2026-12-28)
+
+**Verified (actually run):**
+- 191 unit tests pass, including shared-record provenance, kept chord conflicts, missing vision,
+  uncertain vision that does not change chosen frets, user capo overlay that keeps the spoken
+  statement, missing audio, low-score review marks, and playability validation.
+- 19 integration tests pass. A wav analysis stores a reconciliation result with a playable
+  arrangement, `vision_used_for_ranking` false, and a succeeded `reconcile` pipeline. A video
+  analysis keeps uncertain vision frames and still does not use them to choose frets. Another
+  user asking for `/analyses/{id}/reconciliation` gets 404. ruff, mypy, web lint, typecheck, and
+  `next build` are clean. Apply `0007_reconciliation` after pulling this phase.
+- A signed-in user uploaded a 2-second wav. Speech, audio, and reconcile succeeded. Vision was
+  skipped. The analysis page shows uncalibrated confidence, missing-evidence notes, playability
+  success, and that tabs are not rendered yet. Logged-out
+  `GET /analyses/{id}/reconciliation` returns 401.
+- Vision stays out of fret choice while string numbers and absolute frets are unset. User
+  corrections can be stored and applied later; the editor is still Phase 10.
 
 ## Phase 7 computer vision (2026-12-25)
 
@@ -255,7 +273,10 @@ and nothing conflicts with the target architecture.
 - **Phase 7:** evaluate the Roboflow model (availability, license, per-class metrics, latency on
   held-out frames), then build the detector interface, geometry estimator, finger mapper, temporal
   tracking, and capo detector investigation.
-- **Phase 8–14:** as specified, built on the IR and engine above.
+- **Phase 8:** shared intermediate representation, provenance, conflict detection, candidate
+  ranking, confidence aggregation, uncertainty handling, playability validation, and versioned
+  output. Vision joins ranking only when a frame is marked suitable and has a string and fret.
+- **Phase 9–14:** as specified, built on the IR and engine above.
 
 ## Incomplete tasks / next actions
 
@@ -280,6 +301,6 @@ and nothing conflicts with the target architecture.
 
 ## Next recommended action
 
-1. Review Phase 7 vision observations, then commit when ready.
-2. Keep vision out of tab generation until it is evaluated independently.
-3. Show generated tabs only after they use the setup in effect at each timestamp.
+1. Review Phase 8 reconciliation, then commit when ready.
+2. Keep vision out of fret choice until string numbers and absolute frets are reliable.
+3. Render tabs in Phase 9 from the stored, validated arrangement.

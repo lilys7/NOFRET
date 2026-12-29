@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.ai.interfaces import NoteEvent
 from app.core.config import get_settings
 from app.core.rate_limit import enforce_analysis_rate_limit
 from app.db.base import utcnow
@@ -19,11 +20,20 @@ from app.models import (
     MediaAsset,
     MusicalObservation,
     PipelineRun,
+    ReconciliationRecord,
+    TranscriptSegment,
     User,
+    UserCorrection,
     VisionObservation,
 )
 from app.music.pitch import midi_to_name
-from app.pipelines.ir import IR_SCHEMA_VERSION, Instruction
+from app.pipelines.ir import IR_SCHEMA_VERSION, ChordEstimate, Instruction, ReconciliationResult
+from app.pipelines.reconciliation.engine import reconcile
+from app.pipelines.reconciliation.load import (
+    correction_from_row,
+    instruction_from_payload,
+    vision_frame_from_payload,
+)
 from app.pipelines.setup import build_setup_timeline, summarize_setup
 from app.schemas.analysis import (
     AnalysisCreateRequest,
@@ -34,6 +44,7 @@ from app.schemas.analysis import (
     InstructionResponse,
     NoteEventResponse,
     PipelineRunResponse,
+    ReconciliationResponse,
     RepeatedPatternResponse,
     SetupTimelineResponse,
     SetupWindowResponse,
@@ -46,7 +57,7 @@ from app.schemas.analysis import (
 
 ACTIVE_STATUSES = {"pending", "queued", "preprocessing", "analyzing"}
 REUSABLE_STATUSES = ACTIVE_STATUSES | {"completed", "completed_with_warnings"}
-PIPELINE_NAMES = ("preprocess", "speech", "audio", "vision")
+PIPELINE_NAMES = ("preprocess", "speech", "audio", "vision", "reconcile")
 
 
 def analysis_response(analysis: Analysis) -> AnalysisResponse:
@@ -422,3 +433,153 @@ async def get_vision(db: AsyncSession, owner: User, analysis_id: UUID) -> Vision
             for item in frames
         ],
     )
+
+
+def _reconciliation_response(
+    analysis_id: UUID, result: ReconciliationResult
+) -> ReconciliationResponse:
+    return ReconciliationResponse(
+        analysis_id=analysis_id,
+        schema_version=result.schema_version,
+        ir_schema_version=result.ir_schema_version,
+        confidence=result.confidence,
+        confidence_calibrated=result.confidence_calibrated,
+        needs_review=result.needs_review,
+        review_reasons=result.review_reasons,
+        validation_ok=result.validation.ok,
+        vision_used_for_ranking=result.vision_used_for_ranking,
+        conflicts=[item.model_dump(mode="json") for item in result.conflicts],
+        missing_evidence=[item.model_dump(mode="json") for item in result.missing_evidence],
+        notes=[item.model_dump(mode="json") for item in result.notes],
+        evidence_count=len(result.evidence),
+        user_correction_ids=result.user_correction_ids,
+        arrangement_stored=result.arrangement is not None,
+        warnings=result.warnings,
+    )
+
+
+async def _rebuild_reconciliation(
+    db: AsyncSession, owner: User, analysis: Analysis
+) -> ReconciliationResult:
+    loaded = await _load_analysis(db, owner, analysis.id, media=True)
+    observations = await db.execute(
+        select(MusicalObservation)
+        .where(MusicalObservation.analysis_id == loaded.id)
+        .order_by(MusicalObservation.t_start, MusicalObservation.observation_key)
+    )
+    instructions: list[Instruction] = []
+    for observation in observations.scalars():
+        parsed_instruction = instruction_from_payload(
+            dict(observation.payload or {}),
+            {
+                "id": observation.observation_key,
+                "type": observation.type,
+                "source": observation.source,
+                "method": observation.method,
+                "segment_id": observation.segment_index,
+                "t_start": observation.t_start,
+                "t_end": observation.t_end,
+                "evidence": observation.evidence,
+            },
+        )
+        if parsed_instruction is not None:
+            instructions.append(parsed_instruction)
+    notes = [
+        NoteEvent(
+            start=note.start_seconds,
+            end=note.end_seconds,
+            pitch_midi=note.pitch_midi,
+            amplitude=note.amplitude,
+        )
+        for note in (
+            await db.execute(
+                select(AudioNoteEvent)
+                .where(AudioNoteEvent.analysis_id == loaded.id)
+                .order_by(AudioNoteEvent.start_seconds, AudioNoteEvent.pitch_midi)
+            )
+        ).scalars()
+    ]
+    chords = [
+        ChordEstimate(
+            start=chord.start_seconds,
+            end=chord.end_seconds,
+            label=chord.label,
+            score=chord.score,
+        )
+        for chord in (
+            await db.execute(
+                select(ChordEvent)
+                .where(ChordEvent.analysis_id == loaded.id)
+                .order_by(ChordEvent.start_seconds)
+            )
+        ).scalars()
+    ]
+    frames = []
+    for vision_row in (
+        await db.execute(
+            select(VisionObservation)
+            .where(VisionObservation.analysis_id == loaded.id)
+            .order_by(VisionObservation.frame_index)
+        )
+    ).scalars():
+        frame = vision_frame_from_payload(dict(vision_row.payload or {}))
+        if frame is not None:
+            frames.append(frame)
+    corrections = []
+    for correction_row in (
+        await db.execute(select(UserCorrection).where(UserCorrection.analysis_id == loaded.id))
+    ).scalars():
+        parsed_correction = correction_from_row(
+            str(correction_row.id),
+            correction_row.kind,
+            correction_row.t_start,
+            correction_row.t_end,
+            dict(correction_row.payload or {}),
+        )
+        if parsed_correction is not None:
+            corrections.append(parsed_correction)
+    segments = list(
+        (
+            await db.execute(
+                select(TranscriptSegment)
+                .where(TranscriptSegment.analysis_id == loaded.id)
+                .order_by(TranscriptSegment.segment_index)
+            )
+        ).scalars()
+    )
+    statuses = {run.name: run.status for run in loaded.pipeline_runs}
+    duration = float(loaded.media_asset.duration_seconds or 0.0) if loaded.media_asset else 0.0
+    return reconcile(
+        instructions=instructions,
+        notes=notes,
+        chords=chords,
+        frames=frames,
+        corrections=corrections,
+        beat_times=[float(value) for value in (loaded.beat_times or [])],
+        tempo_bpm=loaded.tempo_bpm,
+        duration=duration,
+        speech_spans=[(item.start_seconds, item.end_seconds) for item in segments],
+        speech_ok=statuses.get("speech") == "succeeded",
+        audio_ok=statuses.get("audio") == "succeeded",
+        vision_status=statuses.get("vision", "skipped"),
+    )
+
+
+async def get_reconciliation(
+    db: AsyncSession, owner: User, analysis_id: UUID
+) -> ReconciliationResponse:
+    analysis = await _load_analysis(db, owner, analysis_id)
+    stored = await db.execute(
+        select(ReconciliationRecord).where(ReconciliationRecord.analysis_id == analysis.id)
+    )
+    row = stored.scalar_one_or_none()
+    if row is not None:
+        result = ReconciliationResult.model_validate(row.payload)
+        return _reconciliation_response(analysis.id, result)
+    if analysis.status not in {"completed", "completed_with_warnings"}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="reconciliation is not ready",
+        )
+    result = await _rebuild_reconciliation(db, owner, analysis)
+    return _reconciliation_response(analysis.id, result)

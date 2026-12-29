@@ -11,7 +11,8 @@ from app.ai.interfaces import Detection, NoteEvent, Transcript
 from app.media.ffmpeg import MediaInfo
 from app.music.tab import TabArrangement
 
-IR_SCHEMA_VERSION = "0.3.0"
+IR_SCHEMA_VERSION = "0.4.0"
+RECONCILIATION_SCHEMA_VERSION = "0.1.0"
 
 SourceType = Literal[
     "transcript_explicit",
@@ -54,7 +55,7 @@ class Instruction(BaseModel):
     id: str
     type: InstructionType
     source: SourceType
-    method: Literal["rule", "llm"]
+    method: Literal["rule", "llm", "user"]
     extractor_model: str | None = None
     segment_id: int
     t_start: float
@@ -204,11 +205,100 @@ class SetupWindow(BaseModel):
     evidence: list[str] = Field(default_factory=list)
 
 
+class EvidenceRef(BaseModel):
+    """where one observation came from. original sources stay listed even after a choice."""
+
+    source: SourceType
+    kind: str
+    ref: str
+    t: float | None = None
+    quote: str | None = None
+    score: float | None = None
+
+
 class Conflict(BaseModel):
     kind: str
     description: str
     t: float | None = None
     instruction_ids: list[str] = Field(default_factory=list)
+    evidence: list[EvidenceRef] = Field(default_factory=list)
+
+
+class MissingEvidence(BaseModel):
+    source: str
+    reason: str
+    t: float | None = None
+
+
+class UserCorrection(BaseModel):
+    """a later user edit. original model observations stay in the record."""
+
+    id: str
+    kind: Literal["tuning", "capo", "note_position"]
+    t_start: float
+    t_end: float
+    source: Literal["user_corrected"] = "user_corrected"
+    tuning_name: str | None = None
+    tuning_open_midi: list[int] | None = None
+    capo_fret: int | None = None
+    string: int | None = None
+    fret: int | None = None
+    pitch_midi: int | None = None
+    note: str | None = None
+
+
+class RankedPosition(BaseModel):
+    string: int
+    fret: int
+    rank: int
+    score: float
+    reasons: list[str] = Field(default_factory=list)
+    evidence: list[EvidenceRef] = Field(default_factory=list)
+
+
+class NoteDecision(BaseModel):
+    start: float
+    end: float
+    pitch_midi: int
+    amplitude: float
+    chosen_string: int | None = None
+    chosen_fret: int | None = None
+    candidates: list[RankedPosition] = Field(default_factory=list)
+    margin: float | None = None
+    confidence: float = 0.0
+    needs_review: bool = False
+    review_reasons: list[str] = Field(default_factory=list)
+    evidence: list[EvidenceRef] = Field(default_factory=list)
+
+
+class ValidationIssue(BaseModel):
+    description: str
+    t: float | None = None
+    string: int | None = None
+    fret: int | None = None
+
+
+class ValidationResult(BaseModel):
+    ok: bool = True
+    issues: list[ValidationIssue] = Field(default_factory=list)
+
+
+class ReconciliationResult(BaseModel):
+    schema_version: str = RECONCILIATION_SCHEMA_VERSION
+    ir_schema_version: str = IR_SCHEMA_VERSION
+    evidence: list[EvidenceRef] = Field(default_factory=list)
+    missing_evidence: list[MissingEvidence] = Field(default_factory=list)
+    conflicts: list[Conflict] = Field(default_factory=list)
+    notes: list[NoteDecision] = Field(default_factory=list)
+    confidence: float = 0.0
+    confidence_calibrated: bool = False
+    needs_review: bool = False
+    review_reasons: list[str] = Field(default_factory=list)
+    validation: ValidationResult = Field(default_factory=ValidationResult)
+    arrangement: TabArrangement | None = None
+    user_correction_ids: list[str] = Field(default_factory=list)
+    vision_used_for_ranking: bool = False
+    warnings: list[str] = Field(default_factory=list)
 
 
 class AnalysisIR(BaseModel):
@@ -229,4 +319,5 @@ class AnalysisIR(BaseModel):
     setup_windows: list[SetupWindow] = Field(default_factory=list)
     conflicts: list[Conflict] = Field(default_factory=list)
     arrangement: TabArrangement | None = None
+    reconciliation: ReconciliationResult | None = None
     warnings: list[str] = Field(default_factory=list)

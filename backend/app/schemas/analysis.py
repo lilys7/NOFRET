@@ -160,3 +160,22 @@ class VisionAnalysisResponse(BaseModel):
     vision_model: str | None
     suitable_for_tab: bool
     frames: list[VisionFrameResponse]
+
+
+class ReconciliationResponse(BaseModel):
+    analysis_id: UUID
+    schema_version: str
+    ir_schema_version: str
+    confidence: float
+    confidence_calibrated: bool
+    needs_review: bool
+    review_reasons: list[str]
+    validation_ok: bool
+    vision_used_for_ranking: bool
+    conflicts: list[dict[str, Any]]
+    missing_evidence: list[dict[str, Any]]
+    notes: list[dict[str, Any]]
+    evidence_count: int
+    user_correction_ids: list[str]
+    arrangement_stored: bool
+    warnings: list[str]
